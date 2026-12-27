@@ -168,7 +168,8 @@ window.__lemonaryExtract = function () {
 
   function progressObjects(o) {
     var keys = ['readProgress', 'readingProgress', 'read_progress', 'reading_progress', 'progress',
-      'readState', 'read_state', 'userProgress', 'user_progress', 'readingState'];
+      'readState', 'read_state', 'userProgress', 'user_progress', 'readingState',
+      'chapterProgress', 'chapter_progress', 'episodeProgress', 'episode_progress'];
     var holders = [o].concat(subObjects(o));
     var out = [];
     for (var h = 0; h < holders.length; h++) {
@@ -185,11 +186,11 @@ window.__lemonaryExtract = function () {
     if (typeof value === 'string') {
       var s = clean(value);
       if (!s) return '';
-      var m = /^(?:chapter|ch\.?|episode|ep\.?)?\s*(\d+(?:\.\d+)?)(?:\s*\/\s*\d+(?:\.\d+)?)?$/i.exec(s);
+      var m = /^(?:(?:last|latest|current|new|read)\s+)?(?:chapter|ch\.?|episode|eps?\.?|ep\.?)?\s*:?\s*(\d+(?:\.\d+)?)(?:\s*(?:\/|of|out\s+of)\s*\d+(?:\.\d+)?)?$/i.exec(s);
       if (m) return m[1];
     }
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      var keys = ['number', 'no', 'chapter', 'value', 'chapterNumber'];
+      var keys = ['number', 'no', 'chapter', 'episode', 'value', 'chapterNumber', 'episodeNumber'];
       for (var i = 0; i < keys.length; i++) {
         var n = chapterNumber(value[keys[i]]);
         if (n) return n;
@@ -210,12 +211,22 @@ window.__lemonaryExtract = function () {
   /** Read chapter ("chapter") plus total/latest count from a nested progress object. */
   function readProgressSubtitle(o) {
     var progress = progressObjects(o);
-    if (!progress.length) return '';
     var readKeys = ['chapter', 'readChapter', 'read_chapter', 'lastReadChapter', 'last_read_chapter',
       'currentChapter', 'current_chapter', 'readingChapter', 'reading_chapter', 'chapterNumber', 'chapter_number',
-      'number', 'no'];
+      'episode', 'readEpisode', 'read_episode', 'lastReadEpisode', 'last_read_episode',
+      'currentEpisode', 'current_episode', 'readingEpisode', 'reading_episode', 'episodeNumber', 'episode_number',
+      'read', 'current', 'number', 'no'];
     var totalKeys = ['latestChapter', 'latest_chapter', 'lastChapter', 'last_chapter', 'totalChapters',
-      'total_chapters', 'chapterCount', 'chapter_count', 'chaptersCount', 'chapters_count', 'totalChapter'];
+      'total_chapters', 'chapterCount', 'chapter_count', 'chaptersCount', 'chapters_count', 'totalChapter',
+      'chaptersTotal', 'chapters_total', 'totalChapterCount', 'total_chapter_count', 'latestChapterNumber',
+      'latest_chapter_number', 'maxChapter', 'max_chapter', 'episodes', 'episodesTotal', 'episodes_total',
+      'episodeCount', 'episode_count', 'episodesCount', 'episodes_count', 'latestEpisode', 'latest_episode',
+      'lastEpisode', 'last_episode', 'totalEpisodes', 'total_episodes', 'totalEpisode', 'total_episode',
+      'total', 'count'];
+    var topReadKeys = ['readChapter', 'read_chapter', 'lastReadChapter', 'last_read_chapter',
+      'currentChapter', 'current_chapter', 'readingChapter', 'reading_chapter', 'chapterNumber', 'chapter_number',
+      'readEpisode', 'read_episode', 'lastReadEpisode', 'last_read_episode', 'currentEpisode', 'current_episode',
+      'readingEpisode', 'reading_episode', 'episodeNumber', 'episode_number'];
     for (var i = 0; i < progress.length; i++) {
       var p = progress[i];
       var read = firstChapterNumber(p, readKeys);
@@ -223,6 +234,12 @@ window.__lemonaryExtract = function () {
       var total = firstChapterNumber(p, totalKeys) || firstChapterNumber(o, totalKeys);
       if (total) return 'Chapter ' + read + ' / ' + total;
       return 'Chapter ' + read;
+    }
+    var topRead = firstChapterNumber(o, topReadKeys);
+    if (topRead) {
+      var topTotal = firstChapterNumber(o, totalKeys);
+      if (topTotal) return 'Chapter ' + topRead + ' / ' + topTotal;
+      return 'Chapter ' + topRead;
     }
     return '';
   }
@@ -249,7 +266,9 @@ window.__lemonaryExtract = function () {
     if (progressSubtitle) return progressSubtitle;
     var keys = ['chapter', 'chapter_title', 'chapterTitle', 'chapter_name', 'chapterName',
       'latestChapter', 'latest_chapter', 'latest_chapter_name', 'latestChapterName', 'latestChapterTitle',
-      'last_chapter', 'lastChapter', 'readingChapter', 'read_chapter', 'readChapter', 'progressText', 'progress'];
+      'last_chapter', 'lastChapter', 'readingChapter', 'read_chapter', 'readChapter', 'currentChapter',
+      'current_chapter', 'latestEpisode', 'latest_episode', 'lastEpisode', 'last_episode', 'episode',
+      'episodeNumber', 'episode_number', 'currentEpisode', 'current_episode', 'progressText', 'progress'];
     for (var i = 0; i < keys.length; i++) {
       var v = o[keys[i]];
       var t = chapterText(v);
@@ -393,6 +412,9 @@ window.__lemonaryExtract = function () {
       var score = avg * Math.min(arr.length, 25) * ratio;
       var u = String(cap.url || '').toLowerCase();
       if (/(library|bookmark|follow|history|reading|notification|update|feed|collection|list)/.test(u)) score *= 1.6;
+      var query = String(window.__lemonarySearchQuery || '').toLowerCase();
+      if (query && /(search|query|find|filter|lookup)/.test(u)) score *= 1.8;
+      if (query && u.indexOf(encodeURIComponent(query).toLowerCase()) >= 0) score *= 1.5;
       if (arr.length === 1) score *= 0.55;
       if (!best || score > best.score) {
         best = {
@@ -417,6 +439,9 @@ window.__lemonaryExtract = function () {
     for (var c = start; c < list.length; c++) {
       var cap = list[c];
       if (!cap || cap.data === undefined) continue;
+      // Search mode ignores responses captured before the query was submitted,
+      // so stale home-page lists can never masquerade as search results.
+      if (cap.__beforeSearch) continue;
       var found = capCache ? capCache.get(cap) : undefined;
       if (found === undefined) {
         found = extractCapturedCap(cap);
@@ -431,7 +456,7 @@ window.__lemonaryExtract = function () {
 
   var SKIP_PATH = /^\/(login|signin|sign-in|logout|register|signup|sign-up|forgot-password|auth|user\/login|user\/register)(\/|$)/i;
   var BAD_EXT = /\.(css|js|mjs|json|xml|pdf|zip|png|jpe?g|webp|gif|svg|ico|woff2?)(\?|#|$)/i;
-  var NON_TITLE = /^(read( now| online| more)?|continue|view( all| more)?|latest|follow|following|unfollow|bookmark|bookmarked|save|saved|remove|delete|more|next|prev|previous|comments?|reviews?|report|share|login|log in|sign in|sign up|register|forgot password|all|home|browse|library|history|notifications?|settings?|profile|search|menu|close|open|eye|heart|like|reading|completed|on-hold|on hold|dropped|plan to read|currently reading|want to read|select|manage folders|advanced|added|updated|start reading)$/i;
+  var NON_TITLE = /^(read( now| online| more)?|continue|view( all| more)?|latest|follow|following|unfollow|bookmark|bookmarked|save|saved|remove|delete|more|next|prev|previous|comments?|reviews?|report|share|login|log in|sign in|sign up|register|forgot password|all|home|browse|library|history|notifications?|settings?|profile|search|menu|close|open|eye|heart|like|reading|completed|ongoing|finished|on-hold|on hold|hiatus|on hiatus|dropped|plan to read|currently reading|want to read|select|manage folders|advanced|added|updated|start reading|manga|manhwa|manhua|webtoon|novel|other|comic|comics)$/i;
   var CHAPTER_LIKE = /^(ch(apter)?\.?\s*[\d.]+|vol(ume)?\.?\s*[\d.]+|chapter\s+[\d.]+|ep(isode)?\.?\s*[\d.]+|#\s*\d+)/i;
   var GENERIC_ALT = /^(cover|image|poster|thumbnail|thumb|manga|comic|banner|avatar|logo|book)$/i;
 
@@ -535,6 +560,10 @@ window.__lemonaryExtract = function () {
     if (/^\d{1,2}:\d{2}(?::\d{2})?(?:\s*\/\s*\d{1,2}:\d{2}(?::\d{2})?)?$/.test(line)) return false;
     if (/^\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?$/.test(line)) return false;
     if (/^\d+(?:\.\d+)?\s*(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?)$/i.test(line)) return false;
+    if (/^\d+\s*(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?)\s+ago$/i.test(line)) return false;
+    if (/^\d+[smhdwy]\s+ago$/i.test(line)) return false;
+    if (/^\d+(?:\.\d+)?$/.test(line)) return false;
+    if (/^(?:19|20)\d{2}$/.test(line)) return false;
     if (/^(continue|resume|read|start reading|open) /i.test(line)) return false;
     return true;
   }
@@ -609,7 +638,7 @@ window.__lemonaryExtract = function () {
     return true;
   }
 
-  var PROGRESS_LINE = /(?:^|\b)(?:(?:last|latest|current|new)\s+)?(?:chapter|ch\.?|episode|eps?\.?|vol(?:ume)?\.?)\s*:?\s*\d/i;
+  var PROGRESS_LINE = /(?:^|\b)(?:(?:last|latest|current|new|read)\s+)?(?:(?:chapter|ch\.?|episode|ep\.?|eps?\.?|vol(?:ume)?\.?)\s*:?\s*\d|\d+(?:\.\d+)?\s*(?:\/|of|out\s+of)\s*\d+(?:\.\d+)?(?:\b|$))/i;
   var TIME_LINE = /\b(?:sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years)\b.*\bago\b|\bago\b|^\d{1,2}:\d{2}(?::\d{2})?$|^\d+\s*[smhdwy]$/i;
 
   function prioritizeLines(lines) {
@@ -652,7 +681,20 @@ window.__lemonaryExtract = function () {
         out = [full];
       }
     }
-    return prioritizeLines(out).slice(0, 4);
+    // Some cards split "Chapter 12" and "/ 176" across two elements; join them
+    // so the progress badge can read the pair.
+    var merged = [];
+    var singleLine = /^(?:(?:last|latest|current|new)\s+)?(?:chapter|ch\.?|episode|ep\.?|eps?\.?)\s*:?\s*\d+(?:\.\d+)?$/i;
+    var totalLine = /^(?:\/|of|out\s+of)\s*\d+(?:\.\d+)?$/i;
+    for (var m = 0; m < out.length; m++) {
+      if (m + 1 < out.length && singleLine.test(clean(out[m])) && totalLine.test(clean(out[m + 1]))) {
+        merged.push(clean(out[m]) + ' ' + clean(out[m + 1]));
+        m++;
+      } else {
+        merged.push(out[m]);
+      }
+    }
+    return prioritizeLines(merged).slice(0, 4);
   }
 
   function ensureDomWatch() {

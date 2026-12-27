@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -128,6 +129,7 @@ fun SourceEditorSheet(
     )
   }
 
+  val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
@@ -137,13 +139,13 @@ fun SourceEditorSheet(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .fillMaxHeight()
+        .heightIn(max = maxSheetHeight)
         .imePadding()
         .navigationBarsPadding(),
     ) {
       Column(
         modifier = Modifier
-          .weight(1f)
+          .weight(1f, fill = false)
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
           .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),

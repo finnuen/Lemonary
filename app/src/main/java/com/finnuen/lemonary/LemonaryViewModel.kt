@@ -364,11 +364,8 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun setBackgroundSyncEnabled(enabled: Boolean) {
-    settingsStore.update { it.copy(backgroundSyncEnabled = enabled) }
-  }
-
-  fun setNotifyUpdates(enabled: Boolean) {
-    settingsStore.update { it.copy(notifyUpdates = enabled) }
+    // Notifications are part of background sync now: on means both are on.
+    settingsStore.update { it.copy(backgroundSyncEnabled = enabled, notifyUpdates = enabled) }
   }
 
   fun setBackgroundSyncMinutes(minutes: Int) {

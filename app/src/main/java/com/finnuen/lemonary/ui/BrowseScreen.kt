@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +97,7 @@ import com.finnuen.lemonary.util.SearchResults
 import com.finnuen.lemonary.util.TimeText
 import kotlinx.coroutines.isActive
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowseScreen(
   state: LemonaryUiState,
@@ -177,8 +181,11 @@ fun BrowseScreen(
     if (selectMode) exitSelect()
     onSearch(q)
   }
+  val imeVisible = WindowInsets.isImeVisible
   BackHandler(enabled = selectMode) { exitSelect() }
-  BackHandler(enabled = searchActive && !selectMode) {
+  // While the keyboard is open, let system Back hide it instead of clearing
+  // the search. Once the keyboard is down, Back clears the search as before.
+  BackHandler(enabled = searchActive && !selectMode && !imeVisible) {
     query = ""
     onClearSearch()
   }

@@ -99,7 +99,9 @@ class SettingsStore(context: Context) {
     prefs.registerOnSharedPreferenceChangeListener(listener)
   }
 
-  private fun read(): AppSettings = AppSettings(
+  private fun read(): AppSettings {
+    val bgSync = prefs.getBoolean(KEY_BG_SYNC, true)
+    return AppSettings(
     groupDuplicates = prefs.getBoolean(KEY_GROUP, true),
     libraryColumns = prefs.getInt(KEY_COLUMNS, 3).coerceIn(2, 4),
     librarySort = LibrarySort.fromKey(prefs.getString(KEY_SORT, null)),
@@ -113,9 +115,9 @@ class SettingsStore(context: Context) {
     excludedAnimeSites = readIds(KEY_EXCLUDED_ANIME),
     excludedMangaSites = readIds(KEY_EXCLUDED_MANGA),
     adBlockEnabled = prefs.getBoolean(KEY_ADBLOCK, true),
-    backgroundSyncEnabled = prefs.getBoolean(KEY_BG_SYNC, true),
+    backgroundSyncEnabled = bgSync,
     backgroundSyncMinutes = prefs.getInt(KEY_BG_MINUTES, 12 * 60).coerceAtLeast(60),
-    notifyUpdates = prefs.getBoolean(KEY_NOTIFY_UPDATES, true),
+    notifyUpdates = bgSync,
     autoRetryEnabled = prefs.getBoolean(KEY_RETRY, true),
     onboardingDone = prefs.getBoolean(KEY_ONBOARDING, false),
     autoBackupEnabled = prefs.getBoolean(KEY_AUTO_BACKUP, false),
@@ -128,12 +130,14 @@ class SettingsStore(context: Context) {
     lastAutoBackupError = prefs.getString(KEY_LAST_BACKUP_ERROR, null)?.takeIf { it.isNotBlank() },
     lastBackgroundSyncAt = prefs.getLong(KEY_LAST_BG_AT, 0L).takeIf { it > 0L },
     lastBackgroundSyncError = prefs.getString(KEY_LAST_BG_ERROR, null)?.takeIf { it.isNotBlank() },
-  )
+    )
+  }
 
   /** Applies [transform] and persists every field. */
   fun update(transform: (AppSettings) -> AppSettings) {
     synchronized(this) {
-      val next = transform(_settings.value)
+      val transformed = transform(_settings.value)
+      val next = transformed.copy(notifyUpdates = transformed.backgroundSyncEnabled)
       prefs.edit()
         .putBoolean(KEY_GROUP, next.groupDuplicates)
         .putInt(KEY_COLUMNS, next.libraryColumns.coerceIn(2, 4))

@@ -257,7 +257,7 @@ class BackgroundSyncWorker(
         if (outcome == null || outcome.hadWarning) allOk = false
       }
       val newTitles = withContext(Dispatchers.IO) { repo.unreadUpdatesAfter(beforeUpdateId) }
-      if (newTitles.isNotEmpty() && settings.notifyUpdates) {
+      if (newTitles.isNotEmpty() && settings.backgroundSyncEnabled) {
         postUpdatesAlert(ctx, newTitles)
       }
       withContext(Dispatchers.IO) {

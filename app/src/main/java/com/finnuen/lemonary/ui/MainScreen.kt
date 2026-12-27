@@ -406,7 +406,6 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
             onCheckUpdates = { viewModel.checkForUpdates() },
             onSetBackgroundSync = { viewModel.setBackgroundSyncEnabled(it) },
             onSetBackgroundMinutes = { viewModel.setBackgroundSyncMinutes(it) },
-            onSetNotifyUpdates = { viewModel.setNotifyUpdates(it) },
             onSetAutoRetry = { viewModel.setAutoRetryEnabled(it) },
             onSetAdBlock = { viewModel.setAdBlockEnabled(it) },
             onUpdateBlocklist = { viewModel.updateBlocklist() },

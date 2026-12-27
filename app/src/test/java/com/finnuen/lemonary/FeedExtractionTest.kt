@@ -76,6 +76,7 @@ class UrlToolsTest {
   @Test
   fun fillsSchemeAndRelativePaths() {
     assertEquals("https://example.org", UrlTools.normalizeInput("example.org"))
+    assertEquals("https://example.org/home", UrlTools.normalizeInput("https://example.org/home"))
     assertEquals("https://example.org/user/followed", UrlTools.normalizeInput("/user/followed", "https://example.org/"))
     assertEquals("https://example.org/user/history", UrlTools.normalizeInput("https://example.org/user/history"))
   }

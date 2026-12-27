@@ -135,7 +135,6 @@ fun SettingsScreen(
   onCheckUpdates: () -> Unit,
   onSetBackgroundSync: (Boolean) -> Unit,
   onSetBackgroundMinutes: (Int) -> Unit,
-  onSetNotifyUpdates: (Boolean) -> Unit,
   onSetAutoRetry: (Boolean) -> Unit,
   onSetAdBlock: (Boolean) -> Unit,
   onUpdateBlocklist: () -> Unit,
@@ -168,6 +167,14 @@ fun SettingsScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val lifecycleOwner = LocalLifecycleOwner.current
+  val notifyGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+  val notifyPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (!granted) {
+      Toast.makeText(context, "Allow notifications to get update alerts.", Toast.LENGTH_LONG).show()
+    }
+  }
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
@@ -175,6 +182,9 @@ fun SettingsScreen(
         if (Settings.canDrawOverlays(context)) {
           pendingBgEnable = false
           onSetBackgroundSync(true)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifyGranted) {
+            notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+          }
         }
       }
     }
@@ -222,15 +232,6 @@ fun SettingsScreen(
     }
   }
 
-  val notifyPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-    if (granted) {
-      onSetNotifyUpdates(true)
-    } else {
-      onSetNotifyUpdates(false)
-      Toast.makeText(context, "Allow notifications to get update alerts.", Toast.LENGTH_LONG).show()
-    }
-  }
-
   val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
     val pw = pendingExportPassword
     val include = pendingExportIncludeBrowserData
@@ -253,46 +254,6 @@ fun SettingsScreen(
     TopHeader(title = "Settings")
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
       SectionLabel("SYNC")
-      SwitchRow(
-        title = "Background sync",
-        subtitle = when {
-          !settings.backgroundSyncEnabled -> "Off — syncs only while Lemonary is open."
-          !Settings.canDrawOverlays(context) -> "Needs Display over other apps permission so pages can render while Lemonary is closed. Tap to allow."
-          settings.lastBackgroundSyncError != null -> "Last background run failed: ${settings.lastBackgroundSyncError}"
-          settings.lastBackgroundSyncAt != null -> "Every ${SyncInterval.describe(settings.backgroundSyncMinutes)} · last run ${TimeText.relative(settings.lastBackgroundSyncAt)}. Android may delay it slightly to save battery."
-          else -> "Checks complete sites automatically every ${SyncInterval.describe(settings.backgroundSyncMinutes)}. Android may delay it slightly to save battery."
-        },
-        checked = settings.backgroundSyncEnabled,
-        onCheckedChange = { enabled ->
-          if (enabled && !Settings.canDrawOverlays(context)) {
-            pendingBgEnable = true
-            Toast.makeText(
-              context,
-              "Allow Display over other apps, then return to Lemonary.",
-              Toast.LENGTH_LONG,
-            ).show()
-            runCatching {
-              context.startActivity(
-                Intent(
-                  Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                  Uri.parse("package:${context.packageName}"),
-                ),
-              )
-            }
-          } else {
-            onSetBackgroundSync(enabled)
-          }
-        },
-      )
-      Spacer(Modifier.height(8.dp))
-      ActionRow(
-        icon = Icons.Rounded.History,
-        title = "Auto-update every",
-        subtitle = SyncInterval.describe(settings.backgroundSyncMinutes),
-        enabled = settings.backgroundSyncEnabled,
-        onClick = { intervalDialog = true },
-      )
-      Spacer(Modifier.height(8.dp))
       val powerManager = context.getSystemService(PowerManager::class.java)
       val ignoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
       ActionRow(
@@ -317,27 +278,17 @@ fun SettingsScreen(
         },
       )
       Spacer(Modifier.height(8.dp))
-      val notifyGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-      SwitchRow(
-        title = "Notify new updates",
+      ActionRow(
+        icon = Icons.Rounded.History,
+        title = "Auto-update every",
         subtitle = when {
-          !settings.notifyUpdates -> "Off — no alert when background sync finds new chapters or episodes."
-          !notifyGranted -> "Needs notification permission — tap to allow."
-          else -> "Show a notification when background sync finds new chapters or episodes."
+          !settings.backgroundSyncEnabled -> "Off — tap to enable background sync."
+          !Settings.canDrawOverlays(context) -> "Needs Display over other apps permission so pages can render while Lemonary is closed. Tap to allow."
+          settings.lastBackgroundSyncError != null -> "Last background run failed: ${settings.lastBackgroundSyncError}"
+          settings.lastBackgroundSyncAt != null -> "Every ${SyncInterval.describe(settings.backgroundSyncMinutes)} · last run ${TimeText.relative(settings.lastBackgroundSyncAt)}. Notifications ${if (notifyGranted) "on" else "blocked in system settings"}."
+          else -> "Every ${SyncInterval.describe(settings.backgroundSyncMinutes)} · Android may delay it slightly to save battery. Notifications ${if (notifyGranted) "on" else "blocked in system settings"}."
         },
-        checked = settings.notifyUpdates && notifyGranted,
-        onCheckedChange = { enabled ->
-          if (enabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifyGranted) {
-              notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-              onSetNotifyUpdates(true)
-            }
-          } else {
-            onSetNotifyUpdates(false)
-          }
-        },
+        onClick = { intervalDialog = true },
       )
       Spacer(Modifier.height(8.dp))
       ActionRow(
@@ -345,13 +296,6 @@ fun SettingsScreen(
         title = "Sync activity",
         subtitle = syncLogSummary(state),
         onClick = onOpenSyncLog,
-      )
-      Spacer(Modifier.height(8.dp))
-      SwitchRow(
-        title = "Auto-retry failed feeds",
-        subtitle = "Retry a timed-out or failed page once automatically. Sign-in walls and empty pages are never retried.",
-        checked = settings.autoRetryEnabled,
-        onCheckedChange = onSetAutoRetry,
       )
 
       Spacer(Modifier.height(20.dp))
@@ -384,6 +328,13 @@ fun SettingsScreen(
         subtitle = "Show the same series from different sites as one Library card.",
         checked = settings.groupDuplicates,
         onCheckedChange = onSetGrouping,
+      )
+      Spacer(Modifier.height(8.dp))
+      SwitchRow(
+        title = "Auto-retry failed feeds",
+        subtitle = "Retry a timed-out or failed page once automatically. Sign-in walls and empty pages are never retried.",
+        checked = settings.autoRetryEnabled,
+        onCheckedChange = onSetAutoRetry,
       )
 
       Spacer(Modifier.height(20.dp))
@@ -720,6 +671,7 @@ fun SettingsScreen(
     val (d0, h0) = SyncInterval.parts(settings.backgroundSyncMinutes)
     var days by remember { mutableStateOf(d0.toString()) }
     var hours by remember { mutableStateOf(h0.toString()) }
+    var bgEnabled by remember { mutableStateOf(settings.backgroundSyncEnabled) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
       onDismissRequest = { intervalDialog = false },
@@ -729,6 +681,13 @@ fun SettingsScreen(
       title = { Text("Auto-update every") },
       text = {
         Column {
+          SwitchRow(
+            title = "Background sync",
+            subtitle = "Checks complete sites automatically and notifies when new chapters or episodes appear.",
+            checked = bgEnabled,
+            onCheckedChange = { bgEnabled = it; error = null },
+          )
+          Spacer(Modifier.height(12.dp))
           Text(
             "Days and hours between background syncs, shown as DD:HH. Android may delay a run to save battery.",
             style = MaterialTheme.typography.bodySmall,
@@ -765,6 +724,31 @@ fun SettingsScreen(
           } else {
             onSetBackgroundMinutes(minutes)
             intervalDialog = false
+            if (bgEnabled) {
+              if (!Settings.canDrawOverlays(context)) {
+                pendingBgEnable = true
+                Toast.makeText(
+                  context,
+                  "Allow Display over other apps, then return to Lemonary.",
+                  Toast.LENGTH_LONG,
+                ).show()
+                runCatching {
+                  context.startActivity(
+                    Intent(
+                      Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                      Uri.parse("package:${context.packageName}"),
+                    ),
+                  )
+                }
+              } else {
+                onSetBackgroundSync(true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifyGranted) {
+                  notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              }
+            } else {
+              onSetBackgroundSync(false)
+            }
           }
         }) { Text("Save", color = Lavender) }
       },

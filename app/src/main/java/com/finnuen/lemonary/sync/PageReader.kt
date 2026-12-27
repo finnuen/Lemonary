@@ -221,26 +221,82 @@ class PageReader(
       delay(SEARCH_SETTLE_BEFORE_SUBMIT_MS)
 
       var installedDocVersion = -1
-      val homeExtract = extractRaw(attempt, installedDocVersion)
-      val homeRaw = homeExtract.first
-      installedDocVersion = homeExtract.second
-      val homeLanding = webView.url ?: homeUrl
-      if (RedirectGuard.isSignInRedirect(homeUrl, homeLanding)) return null
-      val homeSignature = homeRaw?.let { raw ->
-        val parsed = FeedExtraction.parse(raw, homeLanding)
+      // Wait for the home list to settle before taking the baseline, so a late
+      // home render cannot later look like a search result.
+      val homeWaitStart = SystemClock.elapsedRealtime()
+      var homeSignature = ""
+      var lastHomeSignature = ""
+      var homeStableSince = 0L
+      while (true) {
+        if (attempt.error != null) return null
+        val now = SystemClock.elapsedRealtime()
+        val landed = webView.url ?: homeUrl
+        if (RedirectGuard.isSignInRedirect(homeUrl, landed)) return null
+        val extracted = extractRaw(attempt, installedDocVersion)
+        installedDocVersion = extracted.second
+        val raw = extracted.first
+        if (!raw.isNullOrBlank()) {
+          val parsed = FeedExtraction.parse(raw, landed)
+          if (parsed.loginRequired) return null
+          val sig = signatureOf(parsed.items)
+          if (sig == lastHomeSignature) {
+            if (homeStableSince == 0L) homeStableSince = now
+            if (now - homeStableSince >= HOME_SETTLE_MS) {
+              homeSignature = sig
+              break
+            }
+          } else {
+            lastHomeSignature = sig
+            homeStableSince = 0L
+          }
+        } else {
+          lastHomeSignature = ""
+          homeStableSince = 0L
+        }
+        if (now - homeWaitStart >= HOME_MAX_WAIT_MS) {
+          homeSignature = lastHomeSignature
+          break
+        }
+        delay(POLL_INTERVAL_MS)
+      }
+      if (homeSignature.isEmpty()) homeSignature = lastHomeSignature
+
+      // Mark home-page captured responses so search mode ignores them, then
+      // take the DOM-only baseline too. Both baselines must be different from
+      // the search result list.
+      evaluateString(webView, SEARCH_MARK_HOME_JS)
+      val homeDomExtract = extractRaw(attempt, installedDocVersion)
+      installedDocVersion = homeDomExtract.second
+      val homeDomLanding = webView.url ?: homeUrl
+      if (RedirectGuard.isSignInRedirect(homeUrl, homeDomLanding)) return null
+      val homeDomSignature = homeDomExtract.first?.let { raw ->
+        val parsed = FeedExtraction.parse(raw, homeDomLanding)
         if (parsed.loginRequired) return null
         signatureOf(parsed.items)
-      } ?: ""
+      } ?: homeSignature
       val homeUrlAtSubmit = webView.url ?: homeUrl
 
       var submitted = false
+      var expectNavigation = false
       for (attemptIndex in 0 until SEARCH_DISCOVERY_ATTEMPTS) {
+        // Reset the extractor DOM cache and record the search query before each
+        // discovery pass; home-page captured JSON stays marked and ignored.
+        val reset = SEARCH_RESET_JS + "window.__lemonarySearchQuery=" + JSONObject.quote(query) + ";"
+        evaluateString(webView, reset)
         val call = searchScript + "\nwindow.__lemonarySearch(" + JSONObject.quote(query) + ");"
         val raw = evaluateString(webView, call)
-        val status = runCatching { JSONObject(raw ?: "").optString("status") }.getOrNull()
+        val response = runCatching { JSONObject(raw ?: "") }.getOrNull()
+        val status = response?.optString("status")
         if (status == "submitted") {
           submitted = true
+          expectNavigation = response.optBoolean("navigating", false)
           break
+        }
+        if (status == "typed") {
+          // Let the site's suggestion dropdown open; the next pass clicks its
+          // "View all results" link or submits the form.
+          delay(SEARCH_SUGGEST_WAIT_MS)
+          continue
         }
         if (status == "clicked") {
           delay(SEARCH_TOGGLE_WAIT_MS)
@@ -251,6 +307,7 @@ class PageReader(
       if (!submitted) return null
 
       val begin = SystemClock.elapsedRealtime()
+      val searchEmptySettleMs = maxOf(emptySettleMs, SEARCH_EMPTY_SETTLE_MS)
       var candidateSince = 0L
       var emptySince = 0L
       var lastChanged: FeedExtraction? = null
@@ -269,7 +326,13 @@ class PageReader(
           if (RedirectGuard.isSignInRedirect(homeUrl, landed)) return null
           val result = FeedExtraction.parse(raw, landed)
           if (result.loginRequired) return null
-          val changed = landed != homeUrlAtSubmit || signatureOf(result.items) != homeSignature
+          // A URL change alone is not enough: SPA search pages often update the
+          // route before the results replace the home cards. Require the
+          // extracted item list to differ from both the JSON and DOM home
+          // baselines, and wait for navigation when a results link was clicked.
+          val navigated = landed != homeUrlAtSubmit
+          val sig = signatureOf(result.items)
+          val changed = sig != homeSignature && sig != homeDomSignature && (!expectNavigation || navigated)
           if (result.items.isNotEmpty()) {
             emptySince = 0L
             if (changed) {
@@ -285,7 +348,7 @@ class PageReader(
           } else {
             candidateSince = 0L
             if (emptySince == 0L) emptySince = now
-            if (now - emptySince >= emptySettleMs) {
+            if (now - emptySince >= searchEmptySettleMs) {
               Log.d(TAG, "search=${UrlTools.hostLabel(homeUrl)} empty results took=${now - begin}ms")
               return result
             }
@@ -359,10 +422,18 @@ class PageReader(
     const val JS_TIMEOUT_MS = 5_000L
     private const val SEARCH_READY_TIMEOUT_MS = 12_000L
     private const val SEARCH_SETTLE_BEFORE_SUBMIT_MS = 250L
-    private const val SEARCH_DISCOVERY_ATTEMPTS = 4
-    private const val SEARCH_TOGGLE_WAIT_MS = 350L
+    private const val HOME_SETTLE_MS = 700L
+    private const val HOME_MAX_WAIT_MS = 4_000L
+    private const val SEARCH_DISCOVERY_ATTEMPTS = 5
+    private const val SEARCH_TOGGLE_WAIT_MS = 700L
+    private const val SEARCH_SUGGEST_WAIT_MS = 900L
+    private const val SEARCH_EMPTY_SETTLE_MS = 12_000L
     private const val READY_STATE_JS = "document.readyState"
     private const val MISSING_SENTINEL = "__LM_MISSING__"
+    private const val SEARCH_MARK_HOME_JS =
+      "(function(){try{var l=window.__lemonaryCaptured||[];for(var i=0;i<l.length;i++){l[i].__beforeSearch=true;}window.__lemonaryDomCache=null;}catch(e){}})();"
+    private const val SEARCH_RESET_JS =
+      "(function(){try{window.__lemonaryDomCache=null;}catch(e){}})();"
     private const val CALL_EXTRACTOR_JS =
       "(typeof window.__lemonaryExtract==='function')?window.__lemonaryExtract():'$MISSING_SENTINEL'"
   }

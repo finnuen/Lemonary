@@ -247,6 +247,12 @@ fun SearchField(
   onClose: (() -> Unit)? = null,
   onSearch: (() -> Unit)? = null,
 ) {
+  val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+  val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+  val closeKeyboard = {
+    keyboard?.hide()
+    focusManager.clearFocus()
+  }
   Surface(
     modifier = modifier
       .fillMaxWidth()
@@ -276,7 +282,10 @@ fun SearchField(
           imeAction = androidx.compose.ui.text.input.ImeAction.Search,
         ),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-          onSearch = { onSearch?.invoke() },
+          onSearch = {
+            closeKeyboard()
+            onSearch?.invoke()
+          },
         ),
         decorationBox = { inner ->
           Box(contentAlignment = Alignment.CenterStart) {
@@ -288,7 +297,10 @@ fun SearchField(
         },
       )
       if (onSearch != null) {
-        IconButton(onClick = onSearch, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = {
+          closeKeyboard()
+          onSearch.invoke()
+        }, modifier = Modifier.size(34.dp)) {
           Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = "Search",

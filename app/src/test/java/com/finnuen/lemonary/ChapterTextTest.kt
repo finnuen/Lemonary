@@ -37,8 +37,12 @@ class ChapterTextTest {
     assertTrue(ChapterText.hasProgress("Episode 2/12"))
     assertTrue(ChapterText.hasProgress("Chapter 12 / 12"))
     assertTrue(ChapterText.hasProgress("EP 1/10"))
+    assertTrue(ChapterText.hasProgress("12 / 176"))
+    assertTrue(ChapterText.hasProgress("12 of 176"))
     assertFalse(ChapterText.hasProgress("12"))
     assertFalse(ChapterText.hasProgress("Episode 12"))
+    assertFalse(ChapterText.hasProgress("24/7"))
+    assertFalse(ChapterText.hasProgress("Rating 8/10"))
   }
 
   @Test
@@ -49,8 +53,20 @@ class ChapterTextTest {
     assertEquals(9, ChapterText.remaining("EP 1/10"))
     assertEquals(9, ChapterText.remaining("Eps. 3 of 12"))
     assertEquals(62, ChapterText.remaining("Episode 14 / 76"))
+    assertEquals(164, ChapterText.remaining("12 / 176"))
+    assertEquals(164, ChapterText.remaining("12/176"))
+    assertEquals(164, ChapterText.remaining("12 of 176"))
+    assertEquals(164, ChapterText.remaining("Chapter 12 out of 176"))
     assertNull(ChapterText.remaining("Episode 12 / 12"))
     assertNull(ChapterText.remaining("Episode 12"))
+    assertNull(ChapterText.remaining("24/7"))
+  }
+
+  @Test
+  fun formatProgressHandlesBarePairs() {
+    assertEquals("Chapter 12 / 176", ChapterText.formatProgress("12 / 176", isAnime = false))
+    assertEquals("Episode 12 / 176", ChapterText.formatProgress("12/176", isAnime = true))
+    assertEquals("Rating 8/10", ChapterText.formatProgress("Rating 8/10", isAnime = false))
   }
 
   @Test
