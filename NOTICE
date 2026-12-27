@@ -1,0 +1,10 @@
+Lemonary
+Copyright 2026 finnuen
+
+Lemonary is licensed under the Apache License, Version 2.0 (see LICENSE).
+The bundled StevenBlack host list is covered by its MIT notice in
+app/src/main/assets/blocklist_LICENSE.txt.
+
+Adblock filter rules are not bundled in the APK. They are downloaded
+separately from finnuen/lemonary-adblock and retain their own licenses;
+see app/src/main/assets/adblock_LICENSE.txt.

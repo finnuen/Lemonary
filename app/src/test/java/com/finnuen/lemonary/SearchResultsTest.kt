@@ -1,0 +1,41 @@
+package com.finnuen.lemonary
+
+import com.finnuen.lemonary.data.SearchResultItem
+import com.finnuen.lemonary.util.SearchResults
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SearchResultsTest {
+  private fun item(id: Int, anime: Boolean) = SearchResultItem(
+    sourceId = if (anime) 2 else 1,
+    sourceName = if (anime) "Example Anime" else "Example Manga",
+    sourceIsAnime = anime,
+    title = "Title $id",
+    url = "https://example.org/title/$id",
+  )
+
+  @Test
+  fun splitsMangaBeforeAnime() {
+    val items = listOf(item(1, true), item(2, false), item(3, true), item(4, false))
+    val (manga, anime) = SearchResults.splitByMedia(items)
+    assertEquals(listOf("Title 2", "Title 4"), manga.map { it.title })
+    assertEquals(listOf("Title 1", "Title 3"), anime.map { it.title })
+  }
+
+  @Test
+  fun collapsedLimitIsThreeRowsAtLibraryColumns() {
+    assertEquals(6, SearchResults.collapsedLimit(2))
+    assertEquals(9, SearchResults.collapsedLimit(3))
+    assertEquals(12, SearchResults.collapsedLimit(4))
+    assertEquals(6, SearchResults.visibleCount(total = 20, columns = 2, expanded = false))
+    assertEquals(20, SearchResults.visibleCount(total = 20, columns = 2, expanded = true))
+  }
+
+  @Test
+  fun dedupesBySourceUrlAndTitle() {
+    val a = item(1, false)
+    val duplicate = a.copy()
+    val other = item(2, false)
+    assertEquals(listOf(a, other), SearchResults.dedupe(listOf(a, duplicate, other)))
+  }
+}

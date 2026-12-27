@@ -1,0 +1,837 @@
+/*
+ * Generic feed reader. It runs inside the page after the site's own client has
+ * rendered it. Two strategies, best first:
+ *
+ *   1. Read JSON responses the page fetched while loading (capture_hook.js).
+ *   2. Read visible cards: repeated links with a cover and a title.
+ *
+ * No site names or site-specific selectors appear here. The result is a JSON
+ * string: { items, mode, login, truncated, domCount, captured }.
+ *
+ * Repeated polls reuse cached per-response JSON extraction and a short-lived
+ * DOM extraction cache (invalidated by mutations and a 500 ms TTL); DOM work
+ * is skipped entirely when captured JSON already supplies 3+ usable items.
+ */
+window.__lemonaryExtract = function () {
+  var MAX_ITEMS = 80;
+  var origin = location.origin;
+  var host = location.hostname.replace(/^www\./, '');
+
+  function clean(value) {
+    if (value === null || value === undefined) return '';
+    return String(value).replace(/\s+/g, ' ').trim();
+  }
+
+  function absUrl(value) {
+    if (!value) return '';
+    try {
+      var u = new URL(String(value).trim(), location.href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      return u.href;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function isImageUrl(value) {
+    if (!value) return false;
+    var v = String(value).trim();
+    return v.indexOf('data:image') === 0 || /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(v);
+  }
+
+  // ------------------------------------------------------------ JSON reader
+
+  function textOf(value) {
+    if (typeof value === 'string') return clean(value);
+    if (typeof value === 'number' && isFinite(value)) return clean(value);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      var keys = ['title', 'name', 'label', 'en', 'english', 'romaji', 'value'];
+      for (var i = 0; i < keys.length; i++) {
+        var v = value[keys[i]];
+        if (typeof v === 'string' && clean(v)) return clean(v);
+        if (typeof v === 'number' && isFinite(v)) return clean(v);
+      }
+    }
+    return '';
+  }
+
+  function subObjects(o) {
+    var keys = ['manga', 'comic', 'series', 'title', 'media', 'webtoon', 'book', 'item', 'entry', 'target'];
+    var out = [];
+    for (var i = 0; i < keys.length; i++) {
+      var v = o[keys[i]];
+      if (v && typeof v === 'object' && !Array.isArray(v)) out.push(v);
+    }
+    return out;
+  }
+
+  function pickTitle(o) {
+    var direct = ['title', 'manga_title', 'comic_title', 'series_title', 'mangaTitle', 'comicTitle',
+      'seriesTitle', 'title_name', 'english_title', 'englishTitle', 'romaji_title', 'name'];
+    for (var i = 0; i < direct.length; i++) {
+      var t = textOf(o[direct[i]]);
+      if (t) return t;
+    }
+    var subs = subObjects(o);
+    for (var j = 0; j < subs.length; j++) {
+      var s = textOf(subs[j]);
+      if (s) return s;
+    }
+    return '';
+  }
+
+  function urlFrom(value) {
+    if (typeof value === 'string') {
+      var v = value.trim();
+      if (!v) return '';
+      if (v.charAt(0) === '/' || /^https?:\/\//i.test(v)) return absUrl(v);
+      return '';
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      var keys = ['url', 'href', 'link', 'permalink', 'path', 'web_url', 'view_url', 'read_url'];
+      for (var i = 0; i < keys.length; i++) {
+        var u = urlFrom(value[keys[i]]);
+        if (u) return u;
+      }
+    }
+    return '';
+  }
+
+  function pickUrl(o) {
+    var direct = ['url', 'href', 'link', 'permalink', 'web_url', 'view_url', 'read_url', 'manga_url', 'comic_url'];
+    for (var i = 0; i < direct.length; i++) {
+      var u = urlFrom(o[direct[i]]);
+      if (u) return u;
+    }
+    var subs = subObjects(o);
+    for (var j = 0; j < subs.length; j++) {
+      var su = pickUrlShallow(subs[j]);
+      if (su) return su;
+    }
+    return '';
+  }
+
+  function pickUrlShallow(o) {
+    var keys = ['url', 'href', 'link', 'permalink', 'path', 'web_url', 'view_url', 'read_url'];
+    for (var i = 0; i < keys.length; i++) {
+      var u = urlFrom(o[keys[i]]);
+      if (u) return u;
+    }
+    // Some payloads put the chapter link inside a nested chapter object.
+    if (o.chapter && typeof o.chapter === 'object') {
+      for (var j = 0; j < keys.length; j++) {
+        var cu = urlFrom(o.chapter[keys[j]]);
+        if (cu) return cu;
+      }
+    }
+    return '';
+  }
+
+  function coverFrom(value) {
+    if (typeof value === 'string') {
+      var v = value.trim();
+      if (!v) return '';
+      if (v.indexOf('data:image') === 0) return '';
+      if (/^https?:\/\//i.test(v) || v.charAt(0) === '/') {
+        // Covers can be extensionless CDN URLs; accept any absolute-ish path.
+        return absUrl(v);
+      }
+      return '';
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      var keys = ['large', 'medium', 'original', 'url', 'src', 'image', 'small', 'thumbnail'];
+      for (var i = 0; i < keys.length; i++) {
+        var c = coverFrom(value[keys[i]]);
+        if (c) return c;
+      }
+    }
+    return '';
+  }
+
+  function pickCover(o) {
+    var keys = ['poster', 'cover', 'cover_url', 'coverUrl', 'image', 'image_url', 'imageUrl', 'thumbnail',
+      'thumbnail_url', 'thumbnailUrl', 'thumb', 'img', 'picture', 'poster_url', 'posterUrl'];
+    for (var i = 0; i < keys.length; i++) {
+      var c = coverFrom(o[keys[i]]);
+      if (c) return c;
+    }
+    var subs = subObjects(o);
+    for (var j = 0; j < subs.length; j++) {
+      var sub = subs[j];
+      for (var k = 0; k < keys.length; k++) {
+        var sc = coverFrom(sub[keys[k]]);
+        if (sc) return sc;
+      }
+    }
+    return '';
+  }
+
+  function progressObjects(o) {
+    var keys = ['readProgress', 'readingProgress', 'read_progress', 'reading_progress', 'progress',
+      'readState', 'read_state', 'userProgress', 'user_progress', 'readingState'];
+    var holders = [o].concat(subObjects(o));
+    var out = [];
+    for (var h = 0; h < holders.length; h++) {
+      for (var i = 0; i < keys.length; i++) {
+        var v = holders[h][keys[i]];
+        if (v && typeof v === 'object' && !Array.isArray(v)) out.push(v);
+      }
+    }
+    return out;
+  }
+
+  function chapterNumber(value) {
+    if (typeof value === 'number' && isFinite(value)) return String(value);
+    if (typeof value === 'string') {
+      var s = clean(value);
+      if (!s) return '';
+      var m = /^(?:chapter|ch\.?|episode|ep\.?)?\s*(\d+(?:\.\d+)?)(?:\s*\/\s*\d+(?:\.\d+)?)?$/i.exec(s);
+      if (m) return m[1];
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      var keys = ['number', 'no', 'chapter', 'value', 'chapterNumber'];
+      for (var i = 0; i < keys.length; i++) {
+        var n = chapterNumber(value[keys[i]]);
+        if (n) return n;
+      }
+    }
+    return '';
+  }
+
+  function firstChapterNumber(o, keys) {
+    if (!o) return '';
+    for (var i = 0; i < keys.length; i++) {
+      var n = chapterNumber(o[keys[i]]);
+      if (n) return n;
+    }
+    return '';
+  }
+
+  /** Read chapter ("chapter") plus total/latest count from a nested progress object. */
+  function readProgressSubtitle(o) {
+    var progress = progressObjects(o);
+    if (!progress.length) return '';
+    var readKeys = ['chapter', 'readChapter', 'read_chapter', 'lastReadChapter', 'last_read_chapter',
+      'currentChapter', 'current_chapter', 'readingChapter', 'reading_chapter', 'chapterNumber', 'chapter_number',
+      'number', 'no'];
+    var totalKeys = ['latestChapter', 'latest_chapter', 'lastChapter', 'last_chapter', 'totalChapters',
+      'total_chapters', 'chapterCount', 'chapter_count', 'chaptersCount', 'chapters_count', 'totalChapter'];
+    for (var i = 0; i < progress.length; i++) {
+      var p = progress[i];
+      var read = firstChapterNumber(p, readKeys);
+      if (!read) continue;
+      var total = firstChapterNumber(p, totalKeys) || firstChapterNumber(o, totalKeys);
+      if (total) return 'Chapter ' + read + ' / ' + total;
+      return 'Chapter ' + read;
+    }
+    return '';
+  }
+
+  function chapterText(value) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      var keys = ['number', 'no', 'chapter', 'index', 'name', 'title', 'label'];
+      for (var i = 0; i < keys.length; i++) {
+        var t = chapterText(value[keys[i]]);
+        if (t) return t;
+      }
+      return '';
+    }
+    if (typeof value === 'number' && isFinite(value)) return 'Chapter ' + value;
+    if (typeof value !== 'string') return '';
+    var s = clean(value);
+    if (!s) return '';
+    if (/^\d+(\.\d+)?$/.test(s)) return 'Chapter ' + s;
+    return s;
+  }
+
+  function pickSubtitle(o) {
+    var progressSubtitle = readProgressSubtitle(o);
+    if (progressSubtitle) return progressSubtitle;
+    var keys = ['chapter', 'chapter_title', 'chapterTitle', 'chapter_name', 'chapterName',
+      'latestChapter', 'latest_chapter', 'latest_chapter_name', 'latestChapterName', 'latestChapterTitle',
+      'last_chapter', 'lastChapter', 'readingChapter', 'read_chapter', 'readChapter', 'progressText', 'progress'];
+    for (var i = 0; i < keys.length; i++) {
+      var v = o[keys[i]];
+      var t = chapterText(v);
+      if (t) return t;
+    }
+    var subs = subObjects(o);
+    for (var j = 0; j < subs.length; j++) {
+      for (var k = 0; k < keys.length; k++) {
+        var t2 = chapterText(subs[j][keys[k]]);
+        if (t2) return t2;
+      }
+      if (subs[j].latest_chapter && typeof subs[j].latest_chapter === 'object') {
+        var lt = chapterText(subs[j].latest_chapter);
+        if (lt) return lt;
+      }
+    }
+    return '';
+  }
+
+  function metaValue(value) {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'number' && isFinite(value)) {
+      var ms = value > 100000000000 ? value : value * 1000;
+      try { return new Date(ms).toISOString(); } catch (e) { return ''; }
+    }
+    if (typeof value === 'string') {
+      var s = clean(value);
+      if (!s) return '';
+      if (/^\d{10,13}$/.test(s)) {
+        var n = Number(s);
+        var m = n > 100000000000 ? n : n * 1000;
+        try { return new Date(m).toISOString(); } catch (e) { return s; }
+      }
+      return s;
+    }
+    return '';
+  }
+
+  function readProgressMeta(o) {
+    var progress = progressObjects(o);
+    if (!progress.length) return '';
+    var keys = ['readAtFormatted', 'readAt', 'read_at', 'lastReadAtFormatted', 'lastReadAt', 'last_read_at',
+      'readTimeFormatted', 'readTime', 'readDateFormatted', 'readDate', 'read_date',
+      'lastViewedAt', 'last_viewed_at', 'timeFormatted', 'time'];
+    for (var i = 0; i < progress.length; i++) {
+      for (var k = 0; k < keys.length; k++) {
+        var m = metaValue(progress[i][keys[k]]);
+        if (m) return m;
+      }
+    }
+    return '';
+  }
+
+  function pickMeta(o) {
+    // A nested read-progress timestamp is the actual read time; prefer it over
+    // top-level createdAt/updatedAt timestamps on catalogue-shaped payloads.
+    var progressMeta = readProgressMeta(o);
+    if (progressMeta) return progressMeta;
+    var keys = ['time', 'timeFormatted', 'readAtFormatted', 'readAt', 'read_at', 'lastReadAt', 'last_read_at',
+      'date', 'dateFormatted', 'createdAtFormatted', 'created_at', 'createdAt',
+      'updatedAtFormatted', 'updated_at', 'updatedAt', 'timestamp', 'chapterUpdatedAtFormatted'];
+    for (var i = 0; i < keys.length; i++) {
+      var m = metaValue(o[keys[i]]);
+      if (m) return m;
+    }
+    var subs = subObjects(o);
+    for (var j = 0; j < subs.length; j++) {
+      for (var k = 0; k < keys.length; k++) {
+        var m2 = metaValue(subs[j][keys[k]]);
+        if (m2) return m2;
+      }
+    }
+    return '';
+  }
+
+  function fromObject(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var title = pickTitle(o);
+    if (!title || title.length < 2) return null;
+    var url = pickUrl(o);
+    // Do not treat a chapter/reader URL nested in a chapter object as the title URL when a better one exists.
+    var cover = pickCover(o);
+    if (!url && !cover) return null;
+    var subtitle = pickSubtitle(o);
+    var meta = pickMeta(o);
+    // Reject obvious non-catalogue objects such as comments or users: they have text but no cover/url pair.
+    if (!cover && !subtitle) return null;
+    var score = 1;
+    if (cover) score += 2;
+    if (url) score += 2;
+    if (subtitle) score += 1;
+    if (meta) score += 1;
+    if (url && cover && title) score += 1;
+    return {
+      score: score,
+      item: {
+        title: title.slice(0, 300),
+        url: url,
+        cover: cover,
+        lines: [subtitle, meta].filter(function (v) { return !!v; })
+      }
+    };
+  }
+
+  function collectArrays(node, depth, out, seen) {
+    if (!node || typeof node !== 'object' || depth > 6) return;
+    if (seen.indexOf(node) >= 0) return;
+    seen.push(node);
+    if (Array.isArray(node)) {
+      if (node.length > 0 && node.length <= 200 && typeof node[0] === 'object' && node[0] !== null && !Array.isArray(node[0])) {
+        out.push(node);
+      }
+      for (var i = 0; i < Math.min(node.length, 30); i++) collectArrays(node[i], depth + 1, out, seen);
+      return;
+    }
+    var keys = Object.keys(node);
+    for (var k = 0; k < keys.length && k < 60; k++) {
+      var v = node[keys[k]];
+      if (v && typeof v === 'object') collectArrays(v, depth + 1, out, seen);
+    }
+  }
+
+  function extractCapturedCap(cap) {
+    var arrays = [];
+    collectArrays(cap.data, 0, arrays, []);
+    var best = null;
+    for (var a = 0; a < arrays.length; a++) {
+      var arr = arrays[a];
+      var mapped = [];
+      for (var i = 0; i < arr.length; i++) {
+        var m = fromObject(arr[i]);
+        if (m) mapped.push(m);
+      }
+      if (mapped.length === 0) continue;
+      var ratio = mapped.length / arr.length;
+      if (ratio < 0.5) continue;
+      var total = 0;
+      for (var t = 0; t < mapped.length; t++) total += mapped[t].score;
+      var avg = total / mapped.length;
+      if (avg < 4.5) continue;
+      var score = avg * Math.min(arr.length, 25) * ratio;
+      var u = String(cap.url || '').toLowerCase();
+      if (/(library|bookmark|follow|history|reading|notification|update|feed|collection|list)/.test(u)) score *= 1.6;
+      if (arr.length === 1) score *= 0.55;
+      if (!best || score > best.score) {
+        best = {
+          score: score,
+          url: cap.url,
+          items: mapped.map(function (x) { return x.item; })
+        };
+      }
+    }
+    return best;
+  }
+
+  function fromCaptured() {
+    var list = Array.isArray(window.__lemonaryCaptured) ? window.__lemonaryCaptured : [];
+    var start = Math.max(0, list.length - 14);
+    var capCache = window.__lemonaryCapturedCache;
+    if (!capCache && typeof WeakMap === 'function') {
+      capCache = new WeakMap();
+      window.__lemonaryCapturedCache = capCache;
+    }
+    var best = null;
+    for (var c = start; c < list.length; c++) {
+      var cap = list[c];
+      if (!cap || cap.data === undefined) continue;
+      var found = capCache ? capCache.get(cap) : undefined;
+      if (found === undefined) {
+        found = extractCapturedCap(cap);
+        if (capCache) capCache.set(cap, found);
+      }
+      if (found && (!best || found.score > best.score)) best = found;
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------- DOM reader
+
+  var SKIP_PATH = /^\/(login|signin|sign-in|logout|register|signup|sign-up|forgot-password|auth|user\/login|user\/register)(\/|$)/i;
+  var BAD_EXT = /\.(css|js|mjs|json|xml|pdf|zip|png|jpe?g|webp|gif|svg|ico|woff2?)(\?|#|$)/i;
+  var NON_TITLE = /^(read( now| online| more)?|continue|view( all| more)?|latest|follow|following|unfollow|bookmark|bookmarked|save|saved|remove|delete|more|next|prev|previous|comments?|reviews?|report|share|login|log in|sign in|sign up|register|forgot password|all|home|browse|library|history|notifications?|settings?|profile|search|menu|close|open|eye|heart|like|reading|completed|on-hold|on hold|dropped|plan to read|currently reading|want to read|select|manage folders|advanced|added|updated|start reading)$/i;
+  var CHAPTER_LIKE = /^(ch(apter)?\.?\s*[\d.]+|vol(ume)?\.?\s*[\d.]+|chapter\s+[\d.]+|ep(isode)?\.?\s*[\d.]+|#\s*\d+)/i;
+  var GENERIC_ALT = /^(cover|image|poster|thumbnail|thumb|manga|comic|banner|avatar|logo|book)$/i;
+
+  function usableHref(href) {
+    if (!href) return false;
+    try {
+      var u = new URL(href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      if (u.hostname.replace(/^www\./, '') !== host) return false;
+      if (BAD_EXT.test(u.pathname)) return false;
+      if (SKIP_PATH.test(u.pathname)) return false;
+      if (u.pathname === '/' || u.pathname === '') return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function insideChrome(el) {
+    return !!(el.closest && el.closest('nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"]'));
+  }
+
+  function imageSrc(img) {
+    if (!img) return '';
+    var w = Number(img.getAttribute('width') || 0);
+    var h = Number(img.getAttribute('height') || 0);
+    if ((w > 0 && w < 24) || (h > 0 && h < 24)) return '';
+    var url = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-lazy-src') ||
+      img.getAttribute('data-original') || img.getAttribute('data-url') || img.getAttribute('data-lazy') || '';
+    var srcset = img.getAttribute('srcset') || img.getAttribute('data-srcset') || '';
+    if ((!url || url.indexOf('data:image') === 0 || /blank|placeholder|spacer|loading/i.test(url)) && srcset) {
+      var first = srcset.split(',')[0] || '';
+      url = first.trim().split(/\s+/)[0] || url;
+    }
+    if (!url) {
+      var picture = img.closest ? img.closest('picture') : null;
+      var source = picture ? picture.querySelector('source[srcset], source[data-srcset]') : null;
+      if (source) {
+        var ss = source.getAttribute('srcset') || source.getAttribute('data-srcset') || '';
+        url = ((ss.split(',')[0] || '').trim().split(/\s+/)[0]) || '';
+      }
+    }
+    if (!url || url.indexOf('data:image') === 0) return '';
+    return absUrl(url);
+  }
+
+  function imageInfo(el) {
+    if (!el) return null;
+    var img = el.tagName === 'IMG' ? el : (el.querySelector ? el.querySelector('img') : null);
+    if (img) {
+      var src = imageSrc(img);
+      if (src) return { src: src, alt: clean(img.getAttribute('alt') || img.getAttribute('title') || '') };
+    }
+    return null;
+  }
+
+  function imageInAncestors(anchor) {
+    var el = anchor.parentElement;
+    for (var depth = 0; depth < 4 && el && el !== document.body; depth++, el = el.parentElement) {
+      try {
+        var hrefs = {};
+        var links = el.querySelectorAll('a[href]');
+        var distinct = 0;
+        for (var i = 0; i < links.length && i < 25; i++) {
+          var h = absUrl(links[i].getAttribute('href'));
+          if (h && !hrefs[h]) { hrefs[h] = 1; distinct++; }
+        }
+        if (distinct > 3) break;
+      } catch (e) {}
+      var info = imageInfo(el);
+      if (info) return info;
+      if (distinct > 3) break;
+    }
+    return null;
+  }
+
+  function splitLines(text) {
+    return String(text || '').split(/\n+/).map(clean).filter(function (x) { return x.length > 0; });
+  }
+
+  function tidyAlt(value) {
+    // Image alt text often describes the action or the crop rather than the
+    // title itself: "Cover for Title", "Poster of Title", "Play Title".
+    var t = clean(value);
+    if (!t) return '';
+    var m = /^(?:cover|poster|thumbnail|banner|image|artwork)\s+(?:for|of)\s+(.+)$/i.exec(t);
+    if (m && clean(m[1]).length >= 2) return clean(m[1]);
+    m = /^play\s+(.+)$/i.exec(t);
+    if (m && clean(m[1]).length >= 2) return clean(m[1]);
+    return t;
+  }
+
+  function looksLikeTitle(line) {
+    if (!line) return false;
+    if (line.length < 2 || line.length > 180) return false;
+    if (NON_TITLE.test(line)) return false;
+    if (CHAPTER_LIKE.test(line)) return false;
+    if (/^\d+(\.\d+)?%$/.test(line)) return false;
+    // Watch progress ("03:15/23:39", "12:30"), bare fractions and durations
+    // ("24 mins") are card metadata, not titles.
+    if (/^\d{1,2}:\d{2}(?::\d{2})?(?:\s*\/\s*\d{1,2}:\d{2}(?::\d{2})?)?$/.test(line)) return false;
+    if (/^\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?$/.test(line)) return false;
+    if (/^\d+(?:\.\d+)?\s*(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?)$/i.test(line)) return false;
+    if (/^(continue|resume|read|start reading|open) /i.test(line)) return false;
+    return true;
+  }
+
+  function titleFromAnchor(a, lines, img) {
+    // Cards often carry a status chip and a chapter line above the title
+    // ("Ch.0 / 176", "Reading", then the title). The title is the longest
+    // line that is not a chapter reference or an action/status label.
+    var best = '';
+    function consider(candidate) {
+      var t = clean(candidate);
+      if (t.length > best.length && looksLikeTitle(t)) best = t;
+    }
+    for (var i = 0; i < lines.length; i++) consider(lines[i]);
+    var alts = [];
+    if (img && img.alt) alts.push(tidyAlt(img.alt));
+    var aria = clean(a.getAttribute('aria-label') || '');
+    if (aria) alts.push(tidyAlt(aria));
+    var titleAttr = clean(a.getAttribute('title') || '');
+    if (titleAttr) alts.push(tidyAlt(titleAttr));
+    for (var j = 0; j < alts.length; j++) {
+      var alt = alts[j];
+      if (alt && !GENERIC_ALT.test(alt)) consider(alt);
+    }
+    return best;
+  }
+
+  function cardFor(anchor, title, lines) {
+    // If the anchor itself already holds title + extra lines, it is the card.
+    if (lines.length > 1) return anchor;
+    var el = anchor;
+    for (var depth = 0; depth < 5 && el && el !== document.body; depth++, el = el.parentElement) {
+      var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (rect && (rect.width < 40 || rect.height < 28)) continue;
+      var text = clean(el.innerText || '');
+      if (text.length < 2) continue;
+      var limit = (title ? title.length : 0) + 240;
+      if (text.length > limit) continue;
+      var imgs = el.querySelectorAll ? el.querySelectorAll('img').length : 0;
+      if (imgs > 3) continue;
+      // A title link inside a row usually carries no cover of its own; climb
+      // past text-only wrappers to the row/card that holds the cover and the
+      // chapter/time lines.
+      if (imgs < 1) continue;
+      try {
+        var seenHref = {};
+        var distinct = 0;
+        var links = el.querySelectorAll('a[href]');
+        for (var i = 0; i < links.length && i < 20; i++) {
+          var h = absUrl(links[i].getAttribute('href'));
+          if (h && !seenHref[h]) { seenHref[h] = 1; distinct++; }
+        }
+        if (distinct > 3) continue;
+      } catch (e) { continue; }
+      return el;
+    }
+    return null;
+  }
+
+  var NON_SUBTITLE = /^(?:tv|tv short|movie|ova|ona|special|music|manga|manhwa|manhua|novel|light novel|webtoon|one ?shot|\d{4})$/i;
+
+  function usefulLine(line) {
+    var t = clean(line);
+    if (t.length < 2) return false;
+    if (NON_TITLE.test(t)) return false;
+    if (NON_SUBTITLE.test(t)) return false;
+    if (/^\d+(\.\d+)?%$/.test(t)) return false;
+    if (/^(continue|resume) /i.test(t)) return false;
+    // Watch timestamps ("03:15/23:39") are metadata, not chapter/episode text.
+    if (/^\d{1,2}:\d{2}(?::\d{2})?(?:\s*\/\s*\d{1,2}:\d{2}(?::\d{2})?)?$/.test(t)) return false;
+    if (/^[·•|,\-–—]$/.test(t)) return false;
+    return true;
+  }
+
+  var PROGRESS_LINE = /(?:^|\b)(?:(?:last|latest|current|new)\s+)?(?:chapter|ch\.?|episode|eps?\.?|vol(?:ume)?\.?)\s*:?\s*\d/i;
+  var TIME_LINE = /\b(?:sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years)\b.*\bago\b|\bago\b|^\d{1,2}:\d{2}(?::\d{2})?$|^\d+\s*[smhdwy]$/i;
+
+  function prioritizeLines(lines) {
+    // Some cards put the relative time before the chapter label. Keep the
+    // progress line first and push time-only lines into metadata, so the
+    // subtitle is the chapter/episode whenever the card exposes one.
+    var progress = [];
+    var other = [];
+    var times = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (PROGRESS_LINE.test(line)) progress.push(line);
+      else if (TIME_LINE.test(line)) times.push(line);
+      else other.push(line);
+    }
+    return progress.concat(other, times);
+  }
+
+  function linesFromCard(card, title, anchor) {
+    var raw = splitLines(card.innerText || '');
+    var titleLower = clean(title).toLowerCase();
+    var out = [];
+    var removed = false;
+    for (var i = 0; i < raw.length; i++) {
+      var line = raw[i];
+      if (!removed && clean(line).toLowerCase() === titleLower) { removed = true; continue; }
+      if (!usefulLine(line)) continue;
+      out.push(line);
+    }
+    if (out.length === 0 && raw.length <= 1) {
+      // Some layouts put everything inline. Remove the title once and keep the remainder.
+      var full = clean(card.innerText || '');
+      var idx = full.toLowerCase().indexOf(titleLower);
+      if (idx >= 0) {
+        var rest = clean(full.slice(0, idx) + ' ' + full.slice(idx + titleLower.length));
+        // Break the remainder into chapter/date-looking chunks where possible.
+        rest = rest.replace(/\s+(?=(?:ch(?:apter)?\.?\s*\d|vol(?:ume)?\.?\s*\d))/ig, '\n');
+        out = splitLines(rest).filter(usefulLine);
+      } else if (full && full.toLowerCase() !== titleLower && usefulLine(full)) {
+        out = [full];
+      }
+    }
+    return prioritizeLines(out).slice(0, 4);
+  }
+
+  function ensureDomWatch() {
+    if (window.__lemonaryDomWatch) return window.__lemonaryDomWatch;
+    var watch = { version: 1 };
+    try {
+      var mo = new MutationObserver(function () { watch.version++; });
+      mo.observe(document, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden', 'src', 'srcset', 'data-src', 'data-srcset', 'href']
+      });
+    } catch (e) {}
+    window.__lemonaryDomWatch = watch;
+    return watch;
+  }
+
+  function extractDom() {
+    var watch = ensureDomWatch();
+    var href = String(location.href || '');
+    var now = Date.now();
+    var cache = window.__lemonaryDomCache;
+    if (cache && cache.watch === watch && cache.version === watch.version &&
+        cache.href === href && (now - cache.at) < 500) {
+      return cache.items;
+    }
+    var items = extractDomUncached();
+    window.__lemonaryDomCache = { watch: watch, version: watch.version, href: href, at: now, items: items };
+    return items;
+  }
+
+  function extractDomUncached() {
+    var anchors = [];
+    try { anchors = Array.prototype.slice.call(document.querySelectorAll('a[href]')); } catch (e) { return []; }
+    var byHref = {};
+    var order = [];
+
+    for (var i = 0; i < anchors.length; i++) {
+      var a = anchors[i];
+      if (insideChrome(a)) continue;
+      var href = absUrl(a.getAttribute('href'));
+      if (!usableHref(href)) continue;
+      var lines = splitLines(a.innerText || '');
+      var img = imageInfo(a);
+      if (!lines.length && !img) continue;
+      var rec = byHref[href];
+      if (!rec) {
+        rec = { href: href, anchors: [], title: '', cover: '', order: order.length };
+        byHref[href] = rec;
+        order.push(rec);
+      }
+      var candidateTitle = titleFromAnchor(a, lines, img);
+      rec.anchors.push({ el: a, lines: lines, img: img, title: candidateTitle });
+      if (img && img.src && !rec.cover) rec.cover = img.src;
+      if (candidateTitle && candidateTitle.length > rec.title.length) rec.title = candidateTitle;
+    }
+
+    var items = [];
+    for (var r = 0; r < order.length; r++) {
+      var item = order[r];
+      var chosen = null;
+      // Prefer the anchor that supplied the chosen title (same href can appear
+      // on a cover link and on a folder/status chip inside the card).
+      for (var k = 0; k < item.anchors.length; k++) {
+        if (item.title && item.anchors[k].title === item.title && item.anchors[k].lines.length > 0) { chosen = item.anchors[k]; break; }
+      }
+      if (!chosen) {
+        for (var k2 = 0; k2 < item.anchors.length; k2++) {
+          if (item.anchors[k2].lines.length > 0) { chosen = item.anchors[k2]; break; }
+        }
+      }
+      if (!chosen) chosen = item.anchors[0];
+      var cover = item.cover || (chosen.img && chosen.img.src) || '';
+      var info = chosen.img || (chosen.el.parentElement ? imageInAncestors(chosen.el) : null);
+      if (!cover && info) cover = info.src;
+      if (!cover) continue;
+      var title = item.title || titleFromAnchor(chosen.el, chosen.lines, info);
+      if (!title || !looksLikeTitle(title)) continue;
+      var card = cardFor(chosen.el, title, chosen.lines);
+      var rest = card ? linesFromCard(card, title, chosen.el) : [];
+      if (rest.length === 0 && chosen.lines.length > 1) {
+        rest = prioritizeLines(chosen.lines.slice(1).filter(function (l) { return !NON_TITLE.test(l); }));
+      }
+      rest = rest.filter(function (l) { return clean(l).toLowerCase() !== clean(title).toLowerCase(); });
+      items.push({ title: title.slice(0, 300), url: item.href, cover: cover, lines: rest.slice(0, 3) });
+    }
+    return items;
+  }
+
+  // ---------------------------------------------------------------- combine
+
+  function dedupe(items) {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!it || !it.title) continue;
+      var titleKey = clean(it.title).toLowerCase();
+      var subKey = clean((it.lines || [])[0] || '').toLowerCase();
+      var key = (it.url ? it.url : '') + '|' + titleKey + '|' + subKey;
+      if (seen[key]) continue;
+      seen[key] = 1;
+      out.push(it);
+    }
+    return out;
+  }
+
+  var captured = fromCaptured();
+  var domCount = 0;
+  var dom = [];
+
+  var items = [];
+  var mode = 'none';
+  if (captured && captured.items.length > 0) {
+    items = dedupe(captured.items);
+    mode = 'json';
+    // A tiny JSON result while the page visibly shows many cards is usually a sidebar/widget array.
+    if (items.length < 3) {
+      try {
+        dom = dedupe(extractDom());
+        domCount = dom.length;
+      } catch (e) {}
+      if (domCount > items.length) {
+        items = dom;
+        mode = 'dom';
+      }
+    }
+  } else {
+    try {
+      dom = dedupe(extractDom());
+      domCount = dom.length;
+    } catch (e) {}
+    if (domCount > 0) {
+      items = dom;
+      mode = 'dom';
+    }
+  }
+
+  var truncated = items.length > MAX_ITEMS;
+  if (truncated) items = items.slice(0, MAX_ITEMS);
+  items = items.map(function (it) {
+    return {
+      title: it.title,
+      url: it.url || '',
+      cover: it.cover || '',
+      lines: (it.lines || []).map(clean).filter(function (x) { return !!x; }).slice(0, 3)
+    };
+  });
+
+  var passwordInput = false;
+  try {
+    var pw = document.querySelectorAll('input[type="password"]');
+    for (var p = 0; p < pw.length; p++) {
+      var rect = pw[p].getBoundingClientRect ? pw[p].getBoundingClientRect() : null;
+      if (!rect || (rect.width > 0 || rect.height > 0)) { passwordInput = true; break; }
+    }
+  } catch (e) {}
+  var path = '';
+  try { path = location.pathname.toLowerCase(); } catch (e) {}
+  var loginPath = /(^|\/)(login|signin|sign-in|auth|register|signup|sign-up)(\/|$)/.test(path);
+  // A visible sign-in form always means this is not a usable list page, even
+  // when the site draws public catalogue cards behind or beside the form.
+  var login = loginPath || passwordInput;
+  if (login) {
+    items = [];
+    mode = 'login';
+    truncated = false;
+  }
+
+  return JSON.stringify({
+    items: items,
+    mode: mode,
+    login: login,
+    truncated: truncated,
+    domCount: domCount,
+    captured: Array.isArray(window.__lemonaryCaptured) ? window.__lemonaryCaptured.length : 0,
+    title: clean(document.title || ''),
+    url: String(location.href || '')
+  });
+};
