@@ -467,7 +467,9 @@ private fun BrowseSearchResults(
   } else {
     horizontalSpacing
   }
-  val (manga, anime) = remember(searchState.results) { SearchResults.splitByMedia(searchState.results) }
+  val (mangaRaw, animeRaw) = remember(searchState.results) { SearchResults.splitByMedia(searchState.results) }
+  val manga = remember(mangaRaw) { SearchResults.blendBySource(mangaRaw) }
+  val anime = remember(animeRaw) { SearchResults.blendBySource(animeRaw) }
   var mangaExpanded by remember(searchState.query) { mutableStateOf(false) }
   var animeExpanded by remember(searchState.query) { mutableStateOf(false) }
 

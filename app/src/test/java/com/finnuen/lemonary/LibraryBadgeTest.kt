@@ -14,18 +14,22 @@ class LibraryBadgeTest {
   }
 
   @Test
-  fun singleLatestChapterShowsNoTracker() {
-    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("Last chapter: 18.1"))
-    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("Chapter 18.1"))
-    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("Chapter 12 / 0"))
+  fun finishedPairStillShowsZeroRemaining() {
+    assertEquals(CoverIndicator.REMAINING, LibraryBadge.indicator("Chapter 12 / 12"))
+    assertEquals(0, com.finnuen.lemonary.util.ChapterText.remainingIncludingZero("Chapter 12 / 12"))
+    assertEquals(0, com.finnuen.lemonary.util.ChapterText.remainingIncludingZero("Chapter 13 / 12"))
   }
 
   @Test
-  fun finishedOrUnlabelledShowsNothing() {
-    assertEquals(CoverIndicator.NONE, LibraryBadge.indicator("Chapter 12 / 12"))
-    assertEquals(CoverIndicator.NONE, LibraryBadge.indicator("12"))
-    assertEquals(CoverIndicator.NONE, LibraryBadge.indicator("17 hours ago"))
-    assertEquals(CoverIndicator.NONE, LibraryBadge.indicator("24/7"))
-    assertEquals(CoverIndicator.NONE, LibraryBadge.indicator("Rating 8/10"))
+  fun anythingWithoutAReliableTotalFallsBackToNoTracker() {
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("Last chapter: 18.1"))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("Chapter 18.1"))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("Chapter 12 / 0"))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("12"))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("WATCHING"))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator(""))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("17 hours ago"))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("24/7"))
+    assertEquals(CoverIndicator.NO_TRACKER, LibraryBadge.indicator("Rating 8/10"))
   }
 }

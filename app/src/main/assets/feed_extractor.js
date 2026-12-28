@@ -804,6 +804,39 @@ window.__lemonaryExtract = function () {
     return out;
   }
 
+  var PROGRESS_PAIR = /(?:(?:last|latest|current|new)\s+)?(?:chapter|ch\.?|episode|ep\.?|eps?\.?)\s*:?\s*\d+(?:\.\d+)?\s*(?:\/|of|out\s+of)\s*\d+(?:\.\d+)?|(?:^|\s)\d+(?:\.\d+)?\s*(?:\/|of|out\s+of)\s*\d+(?:\.\d+)?(?:\s|$)/i;
+
+  function itemHasPair(it) {
+    if (!it || !it.lines || !it.lines.length) return false;
+    return PROGRESS_PAIR.test(clean(it.lines[0]));
+  }
+
+  function itemsHavePair(items) {
+    for (var i = 0; i < items.length; i++) {
+      if (itemHasPair(items[i])) return true;
+    }
+    return false;
+  }
+
+  /** Keep captured titles/covers but take better progress lines from matching DOM cards. */
+  function mergeDomProgress(items, dom) {
+    var byUrl = {};
+    for (var i = 0; i < dom.length; i++) {
+      if (dom[i].url) byUrl[dom[i].url] = dom[i];
+    }
+    var out = [];
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      var d = it.url ? byUrl[it.url] : null;
+      if (d && itemHasPair(d) && !itemHasPair(it)) {
+        out.push({ title: it.title, url: it.url, cover: it.cover || d.cover, lines: d.lines });
+      } else {
+        out.push(it);
+      }
+    }
+    return out;
+  }
+
   var captured = fromCaptured();
   var domCount = 0;
   var dom = [];
@@ -813,8 +846,10 @@ window.__lemonaryExtract = function () {
   if (captured && captured.items.length > 0) {
     items = dedupe(captured.items);
     mode = 'json';
-    // A tiny JSON result while the page visibly shows many cards is usually a sidebar/widget array.
-    if (items.length < 3) {
+    // A tiny JSON result while the page visibly shows many cards is usually a
+    // sidebar/widget array. Also check the DOM when captured JSON has no
+    // current/total pair, because cards often show read progress the API omits.
+    if (items.length < 3 || !itemsHavePair(items)) {
       try {
         dom = dedupe(extractDom());
         domCount = dom.length;
@@ -822,6 +857,8 @@ window.__lemonaryExtract = function () {
       if (domCount > items.length) {
         items = dom;
         mode = 'dom';
+      } else if (!itemsHavePair(items) && itemsHavePair(dom)) {
+        items = mergeDomProgress(items, dom);
       }
     }
   } else {

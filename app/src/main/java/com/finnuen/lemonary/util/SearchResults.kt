@@ -24,6 +24,35 @@ object SearchResults {
     return manga to anime
   }
 
+  /**
+   * Round-robin interleave results by source so cards read A B C A B C instead
+   * of AAABBBCCC. Source groups keep their first-seen order and each source's
+   * own result order; shorter lists simply drop out of later rounds.
+   */
+  fun blendBySource(items: List<SearchResultItem>): List<SearchResultItem> {
+    if (items.size <= 1) return items
+    val groups = LinkedHashMap<Long, MutableList<SearchResultItem>>()
+    for (item in items) {
+      groups.getOrPut(item.sourceId) { ArrayList() }.add(item)
+    }
+    if (groups.size <= 1) return items
+    val lists = groups.values.toList()
+    val out = ArrayList<SearchResultItem>(items.size)
+    var round = 0
+    while (out.size < items.size) {
+      var added = false
+      for (list in lists) {
+        if (round < list.size) {
+          out.add(list[round])
+          added = true
+        }
+      }
+      if (!added) break
+      round++
+    }
+    return out
+  }
+
   /** Three grid rows at the current Library column count (2, 3 or 4 columns). */
   fun collapsedLimit(columns: Int): Int = columns.coerceIn(2, 4) * 3
 

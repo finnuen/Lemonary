@@ -103,9 +103,18 @@ object ChapterText {
    * the total, or when nothing is left.
    */
   fun remaining(text: String): Int? {
+    val left = remainingIncludingZero(text) ?: return null
+    return if (left > 0) left else null
+  }
+
+  /**
+   * Like [remaining], but returns 0 for a finished current/total pair so the
+   * cover badge can still show an accurate count instead of disappearing.
+   */
+  fun remainingIncludingZero(text: String): Int? {
     val match = pair(text) ?: return null
     if (match.total <= 0.0) return null
     val left = ceil(match.total - match.current).toInt()
-    return if (left > 0) left else null
+    return if (left > 0) left else 0
   }
 }

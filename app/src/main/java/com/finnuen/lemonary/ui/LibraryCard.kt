@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,7 +101,6 @@ import com.finnuen.lemonary.ui.theme.LavenderSoft
 import com.finnuen.lemonary.ui.theme.OnLavender
 import com.finnuen.lemonary.ui.theme.TextMain
 import com.finnuen.lemonary.ui.theme.TextMuted
-import com.finnuen.lemonary.ui.theme.WarningAmber as WarningAmberColor
 import com.finnuen.lemonary.util.ChapterText
 import com.finnuen.lemonary.util.CoverIndicator
 import com.finnuen.lemonary.util.LibraryBadge
@@ -122,7 +120,7 @@ internal fun LibraryCard(
 ) {
   val entry = group.primary
   val indicator = LibraryBadge.indicator(entry.subtitle)
-  val remaining = if (indicator == CoverIndicator.REMAINING) ChapterText.remaining(entry.subtitle) else null
+  val remaining = if (indicator == CoverIndicator.REMAINING) ChapterText.remainingIncludingZero(entry.subtitle) else null
   val mediaIcon = if (entry.sourceIsAnime) Icons.Rounded.PlayArrow else Icons.Rounded.MenuBook
 
   val coverBox: @Composable () -> Unit = {
@@ -237,11 +235,10 @@ internal fun LibraryCard(
                 fontWeight = FontWeight.SemiBold,
               )
             } else {
-              Icon(
-                imageVector = Icons.Rounded.WarningAmber,
-                contentDescription = "No tracker",
-                tint = WarningAmberColor,
-                modifier = Modifier.size(13.dp),
+              SourceIcon(
+                name = entry.sourceName,
+                iconUrl = entry.sourceIconUrl.ifBlank { null },
+                size = 14.dp,
               )
               Spacer(Modifier.width(if (compact) 2.dp else 3.dp))
               Text(

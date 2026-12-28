@@ -38,4 +38,38 @@ class SearchResultsTest {
     val other = item(2, false)
     assertEquals(listOf(a, other), SearchResults.dedupe(listOf(a, duplicate, other)))
   }
+
+  private fun sourceItem(sourceId: Long, n: Int, anime: Boolean = false) = SearchResultItem(
+    sourceId = sourceId,
+    sourceName = "Source $sourceId",
+    sourceIsAnime = anime,
+    title = "S$sourceId-$n",
+    url = "https://example.org/s$sourceId/$n",
+  )
+
+  @Test
+  fun blendsSourcesRoundRobin() {
+    val items = listOf(
+      sourceItem(1, 1), sourceItem(1, 2), sourceItem(1, 3),
+      sourceItem(2, 1), sourceItem(2, 2), sourceItem(2, 3),
+      sourceItem(3, 1), sourceItem(3, 2), sourceItem(3, 3),
+    )
+    assertEquals(
+      listOf("S1-1", "S2-1", "S3-1", "S1-2", "S2-2", "S3-2", "S1-3", "S2-3", "S3-3"),
+      SearchResults.blendBySource(items).map { it.title },
+    )
+  }
+
+  @Test
+  fun blendHandlesUnevenSourceLengths() {
+    val items = listOf(
+      sourceItem(1, 1), sourceItem(1, 2), sourceItem(1, 3),
+      sourceItem(2, 1),
+      sourceItem(3, 1), sourceItem(3, 2),
+    )
+    assertEquals(
+      listOf("S1-1", "S2-1", "S3-1", "S1-2", "S3-2", "S1-3"),
+      SearchResults.blendBySource(items).map { it.title },
+    )
+  }
 }
