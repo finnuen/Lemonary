@@ -1003,7 +1003,7 @@ window.__lemonaryExtract = function () {
   } catch (e) {}
   var path = '';
   try { path = location.pathname.toLowerCase(); } catch (e) {}
-  var loginPath = /(^|\/)(login|signin|sign-in|auth|register|signup|sign-up)(\/|$)/.test(path);
+  var loginPath = /(^|\/)(login|signin|sign-in|register|signup|sign-up)(\/|$)/.test(path);
   // A visible sign-in form always means this is not a usable list page, even
   // when the site draws public catalogue cards behind or beside the form.
   var login = loginPath || passwordInput;

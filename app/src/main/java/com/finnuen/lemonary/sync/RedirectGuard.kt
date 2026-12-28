@@ -9,8 +9,9 @@ import java.net.URI
  * a login screen full of public catalogue cards.
  */
 object RedirectGuard {
-  private val loginPath = Regex("""(^|/)(login|signin|sign-in|auth|register|signup|sign-up)(/|$)""")
+  private val loginPath = Regex("""(^|/)(login|signin|sign-in|register|signup|sign-up)(/|$)""")
   private val privateHint = Regex("""user|account|profile|library|bookmark|follow|history|reading|notification|my\b""")
+  private val authSegment = Regex("""(^|/)auth(/|$)""")
 
   fun isSignInRedirect(requestedUrl: String, landedUrl: String): Boolean {
     return try {
@@ -22,11 +23,17 @@ object RedirectGuard {
       val reqPath = (requested.path ?: "").trimEnd('/').lowercase()
       val landPath = (landed.path ?: "").trimEnd('/').lowercase()
       if (landPath.isBlank()) return reqPath.isNotBlank()
+      // Staying on the requested page (or a locale-prefixed variant) is not a
+      // sign-in redirect, even if the requested path itself contains a word
+      // like "auth" or "login".
+      if (reqPath.isNotBlank() && (landPath == reqPath || landPath.endsWith(reqPath))) return false
       if (loginPath.containsMatchIn(landPath)) return true
       // A private section bounced to a public landing route (e.g. /user/followed
       // -> /browse or /home) is a sign-in wall. Locale prefixes that keep the
       // private hint (e.g. /en/user/followed) are not treated as redirects.
-      if (privateHint.containsMatchIn(reqPath) && !privateHint.containsMatchIn(landPath)) return true
+      val reqPrivate = privateHint.containsMatchIn(reqPath) || authSegment.containsMatchIn(reqPath)
+      val landPrivate = privateHint.containsMatchIn(landPath) || authSegment.containsMatchIn(landPath)
+      if (reqPrivate && !landPrivate) return true
       false
     } catch (_: Exception) {
       false

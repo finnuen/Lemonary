@@ -8,7 +8,7 @@ Lemonary is a simple, dark Android shelf for the manga and anime sites you alrea
 
 ![Lemonary Library and Browse screens](docs/screenshot.png)
 
-Current version: **1.7**.
+Current version: **1.8**.
 
 ## What it does
 
@@ -36,7 +36,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk21'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -KeepVersion
 ```
 
-The script runs unit tests, builds the APK and copies it to `build\Lemonary_v1.7.apk`. Use `-Release` with a gitignored `keystore.properties` for a signed release APK. Direct check: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
+The script runs unit tests, builds the APK and copies it to `build\Lemonary_v1.8.apk`. Use `-Release` with a gitignored `keystore.properties` for a signed release APK. Direct check: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
 
 ## License
 

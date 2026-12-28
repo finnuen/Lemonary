@@ -46,4 +46,32 @@ class RedirectGuardTest {
     assertFalse(RedirectGuard.isSignInRedirect("https://example.com/browse", "https://example.com/discover"))
     assertFalse(RedirectGuard.isSignInRedirect("https://example.com/", "https://example.com/browse"))
   }
+
+  @Test
+  fun requestedPathContainingAuthIsNotALoginRedirect() {
+    assertFalse(
+      RedirectGuard.isSignInRedirect(
+        "https://example.com/anime/auth/bookmarks",
+        "https://example.com/anime/auth/bookmarks",
+      ),
+    )
+    assertFalse(
+      RedirectGuard.isSignInRedirect(
+        "https://example.com/anime/auth",
+        "https://example.com/en/anime/auth",
+      ),
+    )
+    assertTrue(
+      RedirectGuard.isSignInRedirect(
+        "https://example.com/anime/auth",
+        "https://example.com/home",
+      ),
+    )
+    assertTrue(
+      RedirectGuard.isSignInRedirect(
+        "https://example.com/anime/auth/bookmarks",
+        "https://example.com/login?next=/anime/auth/bookmarks",
+      ),
+    )
+  }
 }
