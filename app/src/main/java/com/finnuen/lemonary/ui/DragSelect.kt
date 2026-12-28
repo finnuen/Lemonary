@@ -96,6 +96,7 @@ fun <T> Modifier.dragSelect(
   onTap: (Int) -> Unit,
   haptics: HapticFeedback,
   indexAt: (Offset) -> Int,
+  indexAtDrag: (Offset) -> Int = indexAt,
   firstItemIndex: Int = 0,
 ): Modifier = pointerInput(Unit) {
   val longPressTimeout = viewConfiguration.longPressTimeoutMillis
@@ -124,7 +125,7 @@ fun <T> Modifier.dragSelect(
     } == null
 
     if (timedOut) {
-      val index = indexAt(down.position)
+      val index = indexAtDrag(down.position)
       if (index >= firstItemIndex) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         dragState.start(index - firstItemIndex, ids(), selectedIds(), down.position, onSelectionChange)
@@ -136,7 +137,7 @@ fun <T> Modifier.dragSelect(
           if (change.position != down.position) dragState.moved = true
           if (!change.pressed) break
           dragState.extendTo(
-            (indexAt(change.position) - firstItemIndex).coerceAtLeast(0),
+            (indexAtDrag(change.position) - firstItemIndex).coerceAtLeast(0),
             onSelectionChange,
           )
         }
@@ -155,10 +156,9 @@ fun <T> Modifier.dragSelect(
   }
 }
 
-/** Grid item index under [position], clamped to the nearest visible item. */
+/** Grid item index under [position], or -1 when the point is outside every visible item. */
 fun indexAtGrid(gridState: LazyGridState, position: Offset): Int {
   val items = gridState.layoutInfo.visibleItemsInfo
-  if (items.isEmpty()) return -1
   for (item in items) {
     val x = item.offset.x.toFloat()
     val y = item.offset.y.toFloat()
@@ -168,6 +168,14 @@ fun indexAtGrid(gridState: LazyGridState, position: Offset): Int {
       return item.index
     }
   }
+  return -1
+}
+
+/** Grid item index under [position], clamped to the nearest visible item for drags. */
+fun indexAtGridClamped(gridState: LazyGridState, position: Offset): Int {
+  val items = gridState.layoutInfo.visibleItemsInfo
+  if (items.isEmpty()) return -1
+  indexAtGrid(gridState, position).let { if (it >= 0) return it }
   val first = items.first()
   val last = items.last()
   return when {
@@ -179,7 +187,7 @@ fun indexAtGrid(gridState: LazyGridState, position: Offset): Int {
 
 /**
  * List row index under [position], mapped from the LazyColumn item index via
- * [rowForItemIndex] (day headers return -1), clamped to the nearest visible row.
+ * [rowForItemIndex], or -1 when the point is outside every visible item.
  */
 fun indexAtList(
   listState: LazyListState,
@@ -187,13 +195,24 @@ fun indexAtList(
   rowForItemIndex: (Int) -> Int,
 ): Int {
   val items = listState.layoutInfo.visibleItemsInfo
-  if (items.isEmpty()) return -1
   for (item in items) {
     val y = item.offset.toFloat()
     if (position.y >= y && position.y < y + item.size) {
       return rowForItemIndex(item.index)
     }
   }
+  return -1
+}
+
+/** List row index under [position], clamped to the nearest visible item for drags. */
+fun indexAtListClamped(
+  listState: LazyListState,
+  position: Offset,
+  rowForItemIndex: (Int) -> Int,
+): Int {
+  val items = listState.layoutInfo.visibleItemsInfo
+  if (items.isEmpty()) return -1
+  indexAtList(listState, position, rowForItemIndex).let { if (it >= 0) return it }
   val first = items.first()
   val last = items.last()
   val candidate = when {

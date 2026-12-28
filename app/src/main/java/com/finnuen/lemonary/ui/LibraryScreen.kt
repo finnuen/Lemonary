@@ -276,7 +276,7 @@ fun LibraryScreen(
         if (delta != 0f) {
           gridState.dispatchRawDelta(delta)
           dragState.extendTo(
-            indexAtGrid(gridState, dragState.pointer).coerceAtLeast(0),
+            indexAtGridClamped(gridState, dragState.pointer).coerceAtLeast(0),
             onDragSelection,
           )
         }
@@ -382,6 +382,7 @@ fun LibraryScreen(
                     },
                     haptics = haptics,
                     indexAt = { pos -> indexAtGrid(gridState, pos) },
+                    indexAtDrag = { pos -> indexAtGridClamped(gridState, pos) },
                   ),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (selectMode) 170.dp else 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),

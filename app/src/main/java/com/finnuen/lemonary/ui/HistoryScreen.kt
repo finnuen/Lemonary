@@ -156,7 +156,7 @@ fun HistoryScreen(
         }
         if (delta != 0f) {
           listState.dispatchRawDelta(delta)
-          val idx = indexAtList(listState, dragState.pointer) { lazyToRow[it] ?: -1 }
+          val idx = indexAtListClamped(listState, dragState.pointer) { lazyToRow[it] ?: -1 }
           if (idx >= 0) dragState.extendTo(idx, onDragSelection)
         }
       }
@@ -251,6 +251,7 @@ fun HistoryScreen(
                 },
                 haptics = haptics,
                 indexAt = { pos -> indexAtList(listState, pos) { lazyToRow[it] ?: -1 } },
+                indexAtDrag = { pos -> indexAtListClamped(listState, pos) { lazyToRow[it] ?: -1 } },
               ),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (selectMode) 170.dp else 24.dp),
           ) {

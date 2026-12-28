@@ -208,7 +208,7 @@ fun BrowseScreen(
         }
         if (delta != 0f) {
           listState.dispatchRawDelta(delta)
-          val idx = indexAtList(listState, dragState.pointer) { lazyToRow[it] ?: -1 }
+          val idx = indexAtListClamped(listState, dragState.pointer) { lazyToRow[it] ?: -1 }
           if (idx >= 0) dragState.extendTo(idx, onDragSelection)
         }
       }
@@ -306,6 +306,7 @@ fun BrowseScreen(
                 },
                 haptics = haptics,
                 indexAt = { pos -> indexAtList(listState, pos) { lazyToRow[it] ?: -1 } },
+                indexAtDrag = { pos -> indexAtListClamped(listState, pos) { lazyToRow[it] ?: -1 } },
               ),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = if (selectMode) 170.dp else 28.dp),
           ) {
@@ -487,6 +488,14 @@ private fun BrowseSearchResults(
       Text("Searching sites…", style = MaterialTheme.typography.bodyMedium, color = TextMuted)
     }
     return
+  }
+
+  // Results stream in source by source. Keep the grid at the top so when the
+  // Manga section arrives after Anime it is visible instead of being inserted
+  // above the viewport.
+  LaunchedEffect(searchState.query) { gridState.scrollToItem(0) }
+  LaunchedEffect(searchState.results.size, searchState.running) {
+    if (searchState.results.isNotEmpty()) gridState.scrollToItem(0)
   }
 
   LazyVerticalGrid(

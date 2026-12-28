@@ -456,7 +456,7 @@ window.__lemonaryExtract = function () {
 
   var SKIP_PATH = /^\/(login|signin|sign-in|logout|register|signup|sign-up|forgot-password|auth|user\/login|user\/register)(\/|$)/i;
   var BAD_EXT = /\.(css|js|mjs|json|xml|pdf|zip|png|jpe?g|webp|gif|svg|ico|woff2?)(\?|#|$)/i;
-  var NON_TITLE = /^(read( now| online| more)?|continue|view( all| more)?|latest|follow|following|unfollow|bookmark|bookmarked|save|saved|remove|delete|more|next|prev|previous|comments?|reviews?|report|share|login|log in|sign in|sign up|register|forgot password|all|home|browse|library|history|notifications?|settings?|profile|search|menu|close|open|eye|heart|like|reading|completed|ongoing|finished|on-hold|on hold|hiatus|on hiatus|dropped|plan to read|currently reading|want to read|select|manage folders|advanced|added|updated|start reading|manga|manhwa|manhua|webtoon|novel|other|comic|comics)$/i;
+  var NON_TITLE = /^(read( now| online| more)?|continue|view( all| more)?|latest|follow|following|unfollow|bookmark|bookmarked|save|saved|remove|delete|more|next|prev|previous|comments?|reviews?|report|share|login|log in|sign in|sign up|register|forgot password|all|home|browse|library|history|notifications?|settings?|profile|search|menu|close|open|eye|heart|like|reading|completed|ongoing|finished|on-hold|on hold|hiatus|on hiatus|dropped|plan to read|currently reading|want to read|select|manage folders|advanced|added|updated|start reading|manga|manhwa|manhua|webtoon|novel|other|comic|comics|tv short|tv|movie|ova|ona|special|music)$/i;
   var CHAPTER_LIKE = /^(ch(apter)?\.?\s*[\d.]+|vol(ume)?\.?\s*[\d.]+|chapter\s+[\d.]+|ep(isode)?\.?\s*[\d.]+|#\s*\d+)/i;
   var GENERIC_ALT = /^(cover|image|poster|thumbnail|thumb|manga|comic|banner|avatar|logo|book)$/i;
 
@@ -657,6 +657,26 @@ window.__lemonaryExtract = function () {
     return progress.concat(other, times);
   }
 
+  function progressFromAria(card) {
+    if (!card || !card.querySelector) return '';
+    var bars = [];
+    try { bars = card.querySelectorAll('[role="progressbar"]'); } catch (e) { return ''; }
+    for (var i = 0; i < bars.length; i++) {
+      var b = bars[i];
+      var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '')).toLowerCase();
+      if (label && !/episode|chapter|progress|watch|read/.test(label)) continue;
+      var text = clean(b.getAttribute('aria-valuetext') || '');
+      var m = /(\d+(?:\.\d+)?)\s*(?:of|\/)\s*(\d+(?:\.\d+)?)/i.exec(text);
+      if (m) return m[1] + ' / ' + m[2];
+      var now = b.getAttribute('aria-valuenow');
+      var max = b.getAttribute('aria-valuemax');
+      if (now !== null && max !== null && isFinite(Number(now)) && isFinite(Number(max)) && Number(max) > 0) {
+        return clean(now) + ' / ' + clean(max);
+      }
+    }
+    return '';
+  }
+
   function linesFromCard(card, title, anchor) {
     var raw = splitLines(card.innerText || '');
     var titleLower = clean(title).toLowerCase();
@@ -694,6 +714,8 @@ window.__lemonaryExtract = function () {
         merged.push(out[m]);
       }
     }
+    var ariaProgress = progressFromAria(card);
+    if (ariaProgress) merged.unshift(ariaProgress);
     return prioritizeLines(merged).slice(0, 4);
   }
 
