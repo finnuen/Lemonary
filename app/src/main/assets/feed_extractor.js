@@ -859,6 +859,75 @@ window.__lemonaryExtract = function () {
     return out;
   }
 
+  var HISTORY_NUMBER_KEYS = ['episode_number', 'episodeNumber', 'episode_no', 'episodeNo', 'episode',
+    'chapter_number', 'chapterNumber', 'chapter_no', 'chapterNo', 'chapter',
+    'last_episode', 'lastEpisode', 'last_read_chapter', 'lastReadChapter',
+    'read_chapter', 'readChapter', 'current_episode', 'currentEpisode',
+    'current_chapter', 'currentChapter'];
+  var HISTORY_ID_KEYS = ['anime_id', 'animeId', 'manga_id', 'mangaId', 'comic_id', 'comicId',
+    'series_id', 'seriesId', 'media_id', 'mediaId', 'title_id', 'titleId', 'book_id', 'bookId'];
+
+  function historyProgressMap() {
+    var list = Array.isArray(window.__lemonaryCaptured) ? window.__lemonaryCaptured : [];
+    var start = Math.max(0, list.length - 14);
+    var map = {};
+    for (var c = start; c < list.length; c++) {
+      var cap = list[c];
+      if (!cap || cap.data === undefined || cap.__beforeSearch) continue;
+      var arrays = [];
+      try { collectArrays(cap.data, 0, arrays, []); } catch (e) { continue; }
+      for (var a = 0; a < arrays.length; a++) {
+        var arr = arrays[a];
+        for (var i = 0; i < arr.length && i < 60; i++) {
+          var o = arr[i];
+          if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
+          var ep = null;
+          for (var n = 0; n < HISTORY_NUMBER_KEYS.length; n++) {
+            if (o[HISTORY_NUMBER_KEYS[n]] === undefined || o[HISTORY_NUMBER_KEYS[n]] === null) continue;
+            var num = Number(chapterNumber(o[HISTORY_NUMBER_KEYS[n]]));
+            if (isFinite(num) && num > 0) { ep = num; break; }
+          }
+          if (ep === null) continue;
+          var id = '';
+          for (var k = 0; k < HISTORY_ID_KEYS.length; k++) {
+            var v = o[HISTORY_ID_KEYS[k]];
+            if (typeof v === 'string' && v.length >= 4) { id = v; break; }
+          }
+          if (!id) continue;
+          if (!map[id] || ep > map[id]) map[id] = ep;
+        }
+      }
+    }
+    return map;
+  }
+
+  /** Use newer site history watched episodes when they are ahead of the card's current count. */
+  function mergeHistoryProgress(items, map) {
+    var ids = Object.keys(map);
+    if (!ids.length) return items;
+    return items.map(function (it) {
+      if (!it || !it.lines || !it.lines.length || !it.url) return it;
+      var line = clean(it.lines[0]);
+      var m = /(\d+(?:\.\d+)?)\s*(?:\/|of|out\s+of)\s*(\d+(?:\.\d+)?)/i.exec(line);
+      if (!m) return it;
+      var cur = Number(m[1]);
+      var total = Number(m[2]);
+      if (!isFinite(cur) || !isFinite(total) || total <= 0) return it;
+      var urlLower = it.url.toLowerCase();
+      var best = null;
+      for (var i = 0; i < ids.length; i++) {
+        var id = ids[i];
+        if (it.url.indexOf(id) < 0 && urlLower.indexOf(id.toLowerCase()) < 0) continue;
+        var v = map[id];
+        if (v > cur && v <= total && (best === null || v > best)) best = v;
+      }
+      if (best === null) return it;
+      var lines = it.lines.slice();
+      lines[0] = line.substring(0, m.index) + m[0].replace(m[1], String(best)) + line.substring(m.index + m[0].length);
+      return { title: it.title, url: it.url, cover: it.cover, lines: lines };
+    });
+  }
+
   var captured = fromCaptured();
   var domCount = 0;
   var dom = [];
@@ -893,6 +962,9 @@ window.__lemonaryExtract = function () {
       mode = 'dom';
     }
   }
+
+  var histMap = historyProgressMap();
+  if (Object.keys(histMap).length) items = mergeHistoryProgress(items, histMap);
 
   var truncated = items.length > MAX_ITEMS;
   if (truncated) items = items.slice(0, MAX_ITEMS);
