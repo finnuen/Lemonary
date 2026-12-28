@@ -8,6 +8,7 @@ import android.webkit.WebView
 import android.webkit.WebViewDatabase
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.finnuen.lemonary.data.ApkInstaller
 import com.finnuen.lemonary.data.AppRepository
 import com.finnuen.lemonary.data.AppSettings
 import com.finnuen.lemonary.data.BackupCodec
@@ -30,6 +31,7 @@ import com.finnuen.lemonary.data.SearchResultItem
 import com.finnuen.lemonary.data.SiteSearchUiState
 import com.finnuen.lemonary.data.Source
 import com.finnuen.lemonary.data.SourceDraft
+import com.finnuen.lemonary.data.UpdateDownloader
 import com.finnuen.lemonary.util.ChapterText
 import com.finnuen.lemonary.util.SearchResults
 import com.finnuen.lemonary.sync.BackgroundSyncScheduler
@@ -38,6 +40,7 @@ import com.finnuen.lemonary.sync.PagePool
 import com.finnuen.lemonary.sync.PageReader
 import com.finnuen.lemonary.sync.SourceSyncOutcome
 import com.finnuen.lemonary.sync.UpdateChecker
+import com.finnuen.lemonary.sync.UpdateResult
 import com.finnuen.lemonary.util.AdBlocker
 import com.finnuen.lemonary.util.BlocklistUpdater
 import com.finnuen.lemonary.util.FaviconFinder
@@ -85,6 +88,17 @@ data class SyncUiState(
     get() = if (!isSyncing) null else listOf("Syncing", title, detail).filter { it.isNotBlank() }.joinToString(" ")
 }
 
+data class LemonaryUpdateState(
+  val checking: Boolean = false,
+  val available: UpdateResult.Available? = null,
+  /** 0..1 while the update APK downloads, null otherwise. */
+  val downloadProgress: Float? = null,
+  /** The APK for [available] is already in cache, complete. */
+  val downloaded: Boolean = false,
+  /** A download failure or the install-permission line, under the buttons. */
+  val notice: String? = null,
+)
+
 sealed interface UiEvent {
   data class Message(val text: String) : UiEvent
 }
@@ -110,11 +124,9 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
   private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
   val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
-  private val _newVersion = MutableStateFlow<String?>(null)
-  val newVersion: StateFlow<String?> = _newVersion.asStateFlow()
-
-  private val _checkingUpdates = MutableStateFlow(false)
-  val checkingUpdates: StateFlow<Boolean> = _checkingUpdates.asStateFlow()
+  private val _updateState = MutableStateFlow(LemonaryUpdateState())
+  val updateState: StateFlow<LemonaryUpdateState> = _updateState.asStateFlow()
+  private var updateInstallJob: Job? = null
 
   private val _showTour = MutableStateFlow(false)
   val showTour: StateFlow<Boolean> = _showTour.asStateFlow()
@@ -215,7 +227,12 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
         updateBlocklist(silent = true)
       }
     }
-    viewModelScope.launch { maybeAutoCheckForUpdates() }
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        UpdateDownloader.cleanupInstalled(UpdateDownloader.updatesDir(app), BuildConfig.VERSION_NAME)
+      }
+      maybeAutoCheckForUpdates()
+    }
     viewModelScope.launch {
       var scheduled: Pair<Boolean, Int>? = null
       settingsStore.settings.collect { s ->
@@ -1103,29 +1120,135 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   private suspend fun runUpdateCheck(manual: Boolean) {
-    if (!_checkingUpdates.compareAndSet(false, true)) return
+    if (_updateState.value.checking) return
+    _updateState.update { it.copy(checking = true) }
     try {
-      val latest = withContext(Dispatchers.IO) { UpdateChecker.fetchLatestVersion() }
-      if (latest == null) {
-        if (manual) message("Couldn't check for updates right now.")
-        return
+      val app = getApplication<Application>()
+      val result = withContext(Dispatchers.IO) {
+        UpdateDownloader.cleanupInstalled(UpdateDownloader.updatesDir(app), BuildConfig.VERSION_NAME)
+        UpdateChecker.check(BuildConfig.VERSION_NAME)
       }
-      settingsStore.setLastUpdateCheck(System.currentTimeMillis())
-      if (UpdateChecker.isNewer(latest, BuildConfig.VERSION_NAME)) {
-        _newVersion.value = latest
-      } else if (manual) {
-        message("You're on the latest version (${BuildConfig.VERSION_NAME}).")
+      if (result !is UpdateResult.Failed) settingsStore.setLastUpdateCheck(System.currentTimeMillis())
+      when (result) {
+        is UpdateResult.Available -> {
+          if (!manual && settingsStore.settings.value.ignoredUpdate == result.latest) {
+            _updateState.value = LemonaryUpdateState()
+          } else {
+            val dir = UpdateDownloader.updatesDir(app)
+            val complete = UpdateDownloader.complete(dir, result.latest, result.assetSize)
+            _updateState.value = LemonaryUpdateState(
+              available = result,
+              downloaded = complete != null,
+            )
+          }
+        }
+        UpdateResult.Current -> {
+          _updateState.value = LemonaryUpdateState()
+          if (manual) message("You're on the latest version (${BuildConfig.VERSION_NAME}).")
+        }
+        UpdateResult.Failed -> {
+          _updateState.value = LemonaryUpdateState()
+          if (manual) message("Couldn't check for updates right now.")
+        }
       }
     } finally {
-      _checkingUpdates.value = false
+      _updateState.update { it.copy(checking = false) }
     }
   }
 
+  /** "Ignore this update": this tag stays quiet on launch until a newer one is out. */
+  fun ignoreUpdate() {
+    val latest = _updateState.value.available?.latest ?: return
+    updateInstallJob?.cancel()
+    updateInstallJob = null
+    settingsStore.update { it.copy(ignoredUpdate = latest) }
+    _updateState.value = LemonaryUpdateState()
+  }
+
+  /** "Remind me later": closes this prompt; a partial download stays for resume. */
   fun dismissUpdate() {
-    _newVersion.value = null
+    updateInstallJob?.cancel()
+    updateInstallJob = null
+    _updateState.value = LemonaryUpdateState()
+  }
+
+  /**
+   * Downloads the release APK into app-private cache (resumable), then hands
+   * it to Android's installer. The installer is the user's confirmation step;
+   * the app never replaces itself quietly. "Install unknown apps" has to be
+   * allowed for Lemonary first, so that check opens the system page.
+   */
+  fun downloadAndInstallUpdate() {
+    val available = _updateState.value.available ?: return
+    val app = getApplication<Application>()
+    val dir = UpdateDownloader.updatesDir(app)
+    val existing = UpdateDownloader.complete(dir, available.latest, available.assetSize)
+    if (existing != null) {
+      _updateState.update { it.copy(downloaded = true, notice = null) }
+      if (!ApkInstaller.canInstall(app)) {
+        _updateState.update {
+          it.copy(notice = "Allow Lemonary to install apps, then tap Install now again.")
+        }
+        ApkInstaller.openInstallPermission(app)
+        return
+      }
+      if (!ApkInstaller.install(app, existing)) {
+        _updateState.update { it.copy(notice = "No app could open the installer. Tap Install now to try again.") }
+      }
+      return
+    }
+    if (updateInstallJob?.isActive == true) return
+    if (!ApkInstaller.canInstall(app)) {
+      _updateState.update {
+        it.copy(notice = "Allow Lemonary to install apps, then tap Download and install now again.")
+      }
+      ApkInstaller.openInstallPermission(app)
+      return
+    }
+    updateInstallJob = viewModelScope.launch {
+      try {
+        _updateState.update { it.copy(downloadProgress = 0f, notice = null) }
+        val file = runCatching {
+          withContext(Dispatchers.IO) {
+            UpdateDownloader.download(
+              dir = dir,
+              version = available.latest,
+              url = available.assetUrl.ifBlank { UpdateChecker.APK_URL },
+              expected = available.assetSize,
+            ) { fraction ->
+              _updateState.update { it.copy(downloadProgress = fraction) }
+            }
+          }
+        }.getOrElse { error ->
+          if (error is kotlinx.coroutines.CancellationException) throw error
+          _updateState.update {
+            it.copy(
+              downloadProgress = null,
+              notice = "Download paused: ${error.message ?: "check the connection"}. " +
+                "Tap Download and install now to resume.",
+            )
+          }
+          return@launch
+        }
+        _updateState.update { it.copy(downloadProgress = null, downloaded = true) }
+        if (!ApkInstaller.canInstall(app)) {
+          _updateState.update {
+            it.copy(notice = "Allow Lemonary to install apps, then tap Install now again.")
+          }
+          ApkInstaller.openInstallPermission(app)
+          return@launch
+        }
+        if (!ApkInstaller.install(app, file)) {
+          _updateState.update { it.copy(notice = "The update is downloaded; tap Install now.") }
+        }
+      } finally {
+        updateInstallJob = null
+      }
+    }
   }
 
   override fun onCleared() {
+    updateInstallJob?.cancel()
     searchJob?.cancel()
     pool.close()
     db.close()

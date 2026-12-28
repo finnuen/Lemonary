@@ -65,6 +65,7 @@ data class BackupSettings(
   val autoBackupEnabled: Boolean = false,
   val autoBackupTreeUri: String? = null,
   val includeBrowserData: Boolean = true,
+  val ignoredUpdate: String = "",
   val lastUpdateCheck: Long = 0,
 )
 

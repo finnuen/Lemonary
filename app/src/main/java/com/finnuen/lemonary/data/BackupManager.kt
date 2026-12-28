@@ -54,6 +54,7 @@ object BackupManager {
         autoBackupEnabled = s.autoBackupEnabled,
         autoBackupTreeUri = s.autoBackupTreeUri,
         includeBrowserData = browserData,
+        ignoredUpdate = s.ignoredUpdate,
         lastUpdateCheck = settingsStore.lastUpdateCheck(),
       ),
       sources = repo.exportSources(),
@@ -183,6 +184,7 @@ object BackupManager {
         autoBackupEnabled = s.autoBackupEnabled,
         autoBackupTreeUri = s.autoBackupTreeUri,
         includeBrowserData = s.includeBrowserData,
+        ignoredUpdate = s.ignoredUpdate,
       )
     }
     settingsStore.setLastUpdateCheck(s.lastUpdateCheck)

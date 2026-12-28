@@ -109,8 +109,7 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
   val sync by viewModel.syncState.collectAsStateWithLifecycle()
   val search by viewModel.searchState.collectAsStateWithLifecycle()
   val settings by viewModel.settings.collectAsStateWithLifecycle()
-  val checkingUpdates by viewModel.checkingUpdates.collectAsStateWithLifecycle()
-  val newVersion by viewModel.newVersion.collectAsStateWithLifecycle()
+  val updateState by viewModel.updateState.collectAsStateWithLifecycle()
   val showTour by viewModel.showTour.collectAsStateWithLifecycle()
   val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
   val loginPrompt by viewModel.loginPrompt.collectAsStateWithLifecycle()
@@ -396,7 +395,7 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
             syncState = sync,
             settings = settings,
             versionName = BuildConfig.VERSION_NAME,
-            checkingUpdates = checkingUpdates,
+            checkingUpdates = updateState.checking,
             blocklistUpdating = blocklistUpdating,
             blocklistCount = blocklistCount,
             backupBusy = backupBusy,
@@ -604,28 +603,19 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
       )
     }
 
-    val version = newVersion
-    if (version != null && browser == null) {
-      AlertDialog(
-        onDismissRequest = { viewModel.dismissUpdate() },
-        containerColor = InkRaised,
-        titleContentColor = TextMain,
-        textContentColor = TextMuted,
-        title = { Text("Update available") },
-        text = { Text("Lemonary $version is available. You are on ${BuildConfig.VERSION_NAME}. Open the release page to download the new APK, then install it over this version.") },
-        confirmButton = {
-          TextButton(
-            onClick = {
-              viewModel.dismissUpdate()
-              runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/finnuen/Lemonary/releases/latest")))
-              }
-            },
-          ) { Text("Open download page", color = Lavender, fontWeight = FontWeight.SemiBold) }
+    val availableUpdate = updateState.available
+    if (availableUpdate != null && browser == null) {
+      UpdatePrompt(
+        update = updateState,
+        currentVersion = BuildConfig.VERSION_NAME,
+        onIgnore = { viewModel.ignoreUpdate() },
+        onOpenPage = {
+          runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.downloadUrl)))
+          }
         },
-        dismissButton = {
-          TextButton(onClick = { viewModel.dismissUpdate() }) { Text("Later", color = TextMuted) }
-        },
+        onInstall = { viewModel.downloadAndInstallUpdate() },
+        onLater = { viewModel.dismissUpdate() },
       )
     }
 

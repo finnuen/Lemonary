@@ -72,6 +72,7 @@ data class AppSettings(
   val autoBackupTreeUri: String? = null,
   val autoBackupFileName: String? = null,
   val includeBrowserData: Boolean = true,
+  val ignoredUpdate: String = "",
   val blocklistUpdatedAt: Long? = null,
   val blocklistHostCount: Int = 0,
   val lastAutoBackupAt: Long? = null,
@@ -124,6 +125,7 @@ class SettingsStore(context: Context) {
     autoBackupTreeUri = prefs.getString(KEY_BACKUP_TREE, null)?.takeIf { it.isNotBlank() },
     autoBackupFileName = prefs.getString(KEY_BACKUP_FILE, null)?.takeIf { it.isNotBlank() },
     includeBrowserData = prefs.getBoolean(KEY_INCLUDE_BROWSER, true),
+    ignoredUpdate = prefs.getString(KEY_IGNORED_UPDATE, "").orEmpty(),
     blocklistUpdatedAt = prefs.getLong(KEY_BLOCKLIST_AT, 0L).takeIf { it > 0L },
     blocklistHostCount = prefs.getInt(KEY_BLOCKLIST_COUNT, 0),
     lastAutoBackupAt = prefs.getLong(KEY_LAST_BACKUP_AT, 0L).takeIf { it > 0L },
@@ -161,6 +163,7 @@ class SettingsStore(context: Context) {
         .putString(KEY_BACKUP_TREE, next.autoBackupTreeUri)
         .putString(KEY_BACKUP_FILE, next.autoBackupFileName)
         .putBoolean(KEY_INCLUDE_BROWSER, next.includeBrowserData)
+        .putString(KEY_IGNORED_UPDATE, next.ignoredUpdate)
         .putLong(KEY_BLOCKLIST_AT, next.blocklistUpdatedAt ?: 0L)
         .putInt(KEY_BLOCKLIST_COUNT, next.blocklistHostCount)
         .putLong(KEY_LAST_BACKUP_AT, next.lastAutoBackupAt ?: 0L)
@@ -184,6 +187,7 @@ class SettingsStore(context: Context) {
     private const val PREFS_FILE = "lemonary_settings"
     private const val KEY_GROUP = "group_duplicates"
     private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
+    private const val KEY_IGNORED_UPDATE = "ignored_update"
     private const val KEY_COLUMNS = "library_columns"
     private const val KEY_SORT = "library_sort"
     private const val KEY_SORT_DESC = "library_sort_descending"
