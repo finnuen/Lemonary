@@ -60,11 +60,11 @@ class BackupCodecTest {
   fun roundTripsLibraryGroups() {
     val file = BackupFile(
       libraryGroups = listOf(BackupLibraryGroup(id = 3, name = "Favorites", createdAt = 99)),
-      libraryGroupItems = listOf(BackupLibraryGroupItem(groupId = 3, titleKey = "custom")),
+      libraryGroupItems = listOf(BackupLibraryGroupItem(groupId = 3, sourceId = 1, itemKey = "https://example.org/title/a")),
     )
     val decoded = BackupCodec.decode(BackupCodec.encode(file))
     assertEquals("Favorites", decoded?.libraryGroups?.single()?.name)
-    assertEquals("custom", decoded?.libraryGroupItems?.single()?.titleKey)
+    assertEquals("https://example.org/title/a", decoded?.libraryGroupItems?.single()?.itemKey)
   }
 
   @Test

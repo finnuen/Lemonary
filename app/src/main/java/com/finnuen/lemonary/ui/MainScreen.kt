@@ -338,9 +338,10 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
             onToggleExcludedSite = { filter, siteId -> viewModel.toggleExcludedSite(filter, siteId) },
             onSetHideFinished = { viewModel.setHideFinished(it) },
             onSetGroupFilter = { viewModel.setLibraryGroupFilter(it) },
-            onCreateGroup = { name, keys -> viewModel.createLibraryGroup(name, keys) },
-            onMoveToGroup = { groupId, keys -> viewModel.moveToLibraryGroup(groupId, keys) },
-            onUngroupTitles = { keys -> viewModel.ungroupLibraryTitles(keys) },
+            onCreateGroup = { name, entries -> viewModel.createLibraryGroup(name, entries) },
+            onAddToGroup = { groupId, entries -> viewModel.addToLibraryGroup(groupId, entries) },
+            onAddToGroups = { groupIds, entries -> viewModel.addToLibraryGroups(groupIds, entries) },
+            onRemoveFromGroup = { groupId, entries -> viewModel.removeFromLibraryGroup(groupId, entries) },
             onRenameGroup = { groupId, name -> viewModel.renameLibraryGroup(groupId, name) },
             onDeleteGroup = { groupId -> viewModel.deleteLibraryGroup(groupId) },
           )

@@ -180,9 +180,10 @@ data class LibraryGroup(
   val name: String = "",
 )
 
-data class LibraryGroupTitle(
+data class LibraryGroupItem(
   val groupId: Long = 0,
-  val titleKey: String = "",
+  val sourceId: Long = 0,
+  val itemKey: String = "",
 )
 
 data class AppSnapshot(
@@ -193,6 +194,6 @@ data class AppSnapshot(
   val ignoredPairs: Set<String> = emptySet(),
   val syncLog: List<SyncLogEntry> = emptyList(),
   val libraryGroups: List<LibraryGroup> = emptyList(),
-  val libraryGroupTitles: List<LibraryGroupTitle> = emptyList(),
+  val libraryGroupItems: List<LibraryGroupItem> = emptyList(),
   val savedLogins: List<SavedLoginSummary> = emptyList(),
 )

@@ -73,7 +73,7 @@ data class LemonaryUiState(
   val history: List<com.finnuen.lemonary.data.HistoryItem> = emptyList(),
   val syncLog: List<com.finnuen.lemonary.data.SyncLogEntry> = emptyList(),
   val libraryGroups: List<com.finnuen.lemonary.data.LibraryGroup> = emptyList(),
-  val libraryGroupTitles: List<com.finnuen.lemonary.data.LibraryGroupTitle> = emptyList(),
+  val libraryGroupItems: List<com.finnuen.lemonary.data.LibraryGroupItem> = emptyList(),
   val savedLogins: List<com.finnuen.lemonary.data.SavedLoginSummary> = emptyList(),
   val groupDuplicates: Boolean = true,
 ) {
@@ -290,7 +290,7 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
         history = snap.history,
         syncLog = snap.syncLog,
         libraryGroups = snap.libraryGroups,
-        libraryGroupTitles = snap.libraryGroupTitles,
+        libraryGroupItems = snap.libraryGroupItems,
         savedLogins = snap.savedLogins,
         groupDuplicates = groupDuplicates,
       )
@@ -566,29 +566,37 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
 
   // --------------------------------------------------------- library groups
 
-  fun createLibraryGroup(name: String, titleKeys: List<String>) {
+  fun createLibraryGroup(name: String, entries: List<Pair<Long, String>>) {
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
-        repo.createLibraryGroup(name, titleKeys)
+        val id = repo.createLibraryGroup(name)
+        if (id > 0) repo.addToLibraryGroup(id, entries)
       }
       reloadNow()
       message("Group created.")
     }
   }
 
-  fun moveToLibraryGroup(groupId: Long, titleKeys: List<String>) {
-    if (titleKeys.isEmpty()) return
+  fun addToLibraryGroup(groupId: Long, entries: List<Pair<Long, String>>) {
     viewModelScope.launch {
-      withContext(Dispatchers.IO) { repo.moveToLibraryGroup(groupId, titleKeys) }
+      withContext(Dispatchers.IO) { repo.addToLibraryGroup(groupId, entries) }
       reloadNow()
-      message("Moved to group.")
+      message("Added to group.")
     }
   }
 
-  fun ungroupLibraryTitles(titleKeys: List<String>) {
-    if (titleKeys.isEmpty()) return
+  fun addToLibraryGroups(groupIds: List<Long>, entries: List<Pair<Long, String>>) {
+    if (groupIds.isEmpty() || entries.isEmpty()) return
     viewModelScope.launch {
-      withContext(Dispatchers.IO) { repo.ungroupLibraryTitles(titleKeys) }
+      withContext(Dispatchers.IO) { repo.addToLibraryGroups(groupIds, entries) }
+      reloadNow()
+      message(if (groupIds.size == 1) "Added to group." else "Added to ${groupIds.size} groups.")
+    }
+  }
+
+  fun removeFromLibraryGroup(groupId: Long, entries: List<Pair<Long, String>>) {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) { repo.removeFromLibraryGroup(groupId, entries) }
       reloadNow()
       message("Removed from group.")
     }

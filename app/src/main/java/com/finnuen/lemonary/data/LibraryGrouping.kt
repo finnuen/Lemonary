@@ -25,37 +25,24 @@ sealed interface LibraryGroupFilter {
 }
 
 /**
- * Title-level membership for visual Library groups. A title is one entity:
- * every copy of it (same media type and normalized title), from any source,
- * shares the same custom group.
+ * Visual Library groups are per-entry memberships: a title can belong to
+ * several custom groups, and `Ungrouped` shows cards whose entries are in none.
+ * The title-key helper is kept only for migrating v10/1.11 backups.
  */
 object LibraryGrouping {
-  const val ANIME_PREFIX = "anime|"
-  const val MANGA_PREFIX = "manga|"
+  fun isUngrouped(entries: Collection<LibraryItem>, memberships: Collection<LibraryGroupItem>): Boolean {
+    if (entries.isEmpty() || memberships.isEmpty()) return true
+    val pairs = memberships.mapTo(HashSet()) { it.sourceId to it.itemKey }
+    return entries.none { (it.sourceId to it.itemKey) in pairs }
+  }
 
   fun titleKey(title: String, isAnime: Boolean): String {
     val normalized = DuplicateGrouper.baseTitle(title)
       .ifEmpty { DuplicateGrouper.normalize(title) }
       .lowercase(Locale.ROOT)
       .trim()
-    return (if (isAnime) ANIME_PREFIX else MANGA_PREFIX) + normalized
+    return (if (isAnime) "anime|" else "manga|") + normalized
   }
 
   fun titleKey(item: LibraryItem): String = titleKey(item.title, item.sourceIsAnime)
-
-  fun titleKeys(entries: Collection<LibraryItem>): Set<String> =
-    entries.mapTo(LinkedHashSet()) { titleKey(it) }
-
-  /**
-   * The custom group containing [entries], or null when the title is
-   * ungrouped. Membership is unique per title key, so the first match is it.
-   */
-  fun groupIdOf(entries: Collection<LibraryItem>, memberships: Collection<LibraryGroupTitle>): Long? {
-    if (entries.isEmpty() || memberships.isEmpty()) return null
-    val keys = titleKeys(entries)
-    return memberships.firstOrNull { it.titleKey in keys }?.groupId
-  }
-
-  fun isGrouped(entries: Collection<LibraryItem>, memberships: Collection<LibraryGroupTitle>): Boolean =
-    groupIdOf(entries, memberships) != null
 }

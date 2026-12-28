@@ -10,7 +10,6 @@ import com.finnuen.lemonary.data.BackupLibraryItem
 import com.finnuen.lemonary.data.BackupSource
 import com.finnuen.lemonary.data.ExtractedItem
 import com.finnuen.lemonary.data.LemonaryDatabase
-import com.finnuen.lemonary.data.LibraryGrouping
 import com.finnuen.lemonary.data.SourceDraft
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -83,18 +82,18 @@ class AppRepositoryInstrumentedTest {
     assertEquals(2, first.library.size)
     assertEquals("Chapter 2 / 5", first.library.first { it.sourceId == localId }.subtitle)
     assertEquals(1, first.libraryGroups.size)
-    assertEquals(2, first.libraryGroupTitles.size)
-    // Merge again: unique title keys should not duplicate rows or memberships.
+    assertEquals(2, first.libraryGroupItems.size)
+    // Merge again: unique keys should not duplicate rows or memberships.
     repo.mergeAll(backup)
     val second = repo.snapshot()
     assertEquals(2, second.sources.size)
     assertEquals(2, second.library.size)
     assertEquals(1, second.libraryGroups.size)
-    assertEquals(2, second.libraryGroupTitles.size)
+    assertEquals(2, second.libraryGroupItems.size)
   }
 
   @Test
-  fun movingATitleReplacesItsPreviousGroup() {
+  fun aTitleCanBelongToMultipleGroupsAndBeRemovedFromOne() {
     val sourceId = repo.addSource(SourceDraft(name = "Site", homeUrl = "https://site.example/", libraryUrl = null, updatesUrl = null, historyUrl = null))
     repo.applyLibrary(
       sourceId,
@@ -103,16 +102,16 @@ class AppRepositoryInstrumentedTest {
       prune = true,
     )
     val item = repo.snapshot().library.single()
-    val key = LibraryGrouping.titleKey(item)
+    val entry = sourceId to item.itemKey
     val g1 = repo.createLibraryGroup("One")
     val g2 = repo.createLibraryGroup("Two")
-    repo.moveToLibraryGroup(g1, listOf(key))
-    repo.moveToLibraryGroup(g2, listOf(key))
-    val afterMove = repo.snapshot().libraryGroupTitles
-    assertEquals(1, afterMove.size)
-    assertEquals(g2, afterMove.single().groupId)
-    repo.ungroupLibraryTitles(listOf(key))
-    assertEquals(0, repo.snapshot().libraryGroupTitles.size)
+    repo.addToLibraryGroup(g1, listOf(entry))
+    repo.addToLibraryGroups(listOf(g2), listOf(entry))
+    assertEquals(2, repo.snapshot().libraryGroupItems.size)
+    repo.removeFromLibraryGroup(g1, listOf(entry))
+    val after = repo.snapshot().libraryGroupItems
+    assertEquals(1, after.size)
+    assertEquals(g2, after.single().groupId)
   }
 
   @Test
@@ -125,8 +124,9 @@ class AppRepositoryInstrumentedTest {
       listOf("Ch. 1 / 10"),
     )
     repo.applyLibrary(sourceId, listOf(chapter), 1000L, prune = true)
-    val oldItem = repo.snapshot().library.single()
-    val groupId = repo.createLibraryGroup("Keep", listOf(LibraryGrouping.titleKey(oldItem)))
+    val oldKey = repo.snapshot().library.single().itemKey
+    val groupId = repo.createLibraryGroup("Keep")
+    repo.addToLibraryGroup(groupId, listOf(sourceId to oldKey))
     val series = ExtractedItem(
       "Series",
       "https://site.example/series/1",
@@ -137,9 +137,9 @@ class AppRepositoryInstrumentedTest {
     val snap = repo.snapshot()
     assertEquals(1, snap.library.size)
     val newKey = snap.library.single().itemKey
-    assertTrue(newKey != oldItem.itemKey)
-    assertEquals(1, snap.libraryGroupTitles.size)
-    assertEquals(groupId, snap.libraryGroupTitles.single().groupId)
+    assertTrue(newKey != oldKey)
+    assertEquals(1, snap.libraryGroupItems.size)
+    assertEquals(newKey, snap.libraryGroupItems.single().itemKey)
   }
 
   @Test

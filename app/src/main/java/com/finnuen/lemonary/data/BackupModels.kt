@@ -144,6 +144,7 @@ data class BackupLibraryGroupItem(
   val groupId: Long,
   val sourceId: Long = 0,
   val itemKey: String = "",
+  // 1.11 backups used title-keyed memberships; still imported for compatibility.
   val titleKey: String = "",
 )
 

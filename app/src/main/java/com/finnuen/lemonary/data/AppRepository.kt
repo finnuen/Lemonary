@@ -57,13 +57,14 @@ class AppRepository(private val db: LemonaryDatabase) {
     ).use { c ->
       buildList { while (c.moveToNext()) add(LibraryGroup(id = c.getLong(0), name = c.getString(1))) }
     }
-    val libraryGroupTitles = readable.rawQuery(
-      "SELECT group_id, title_key FROM library_group_titles ORDER BY group_id, title_key",
+    val libraryGroupItems = readable.rawQuery(
+      "SELECT gi.group_id, gi.source_id, gi.item_key FROM library_group_items gi " +
+        "JOIN library_items li ON li.source_id = gi.source_id AND li.item_key = gi.item_key",
       null,
     ).use { c ->
       buildList {
         while (c.moveToNext()) {
-          add(LibraryGroupTitle(groupId = c.getLong(0), titleKey = c.getString(1)))
+          add(LibraryGroupItem(groupId = c.getLong(0), sourceId = c.getLong(1), itemKey = c.getString(2)))
         }
       }
     }
@@ -88,7 +89,7 @@ class AppRepository(private val db: LemonaryDatabase) {
       },
       syncLog = syncLog,
       libraryGroups = libraryGroups,
-      libraryGroupTitles = libraryGroupTitles,
+      libraryGroupItems = libraryGroupItems,
       savedLogins = savedLogins,
     )
   }
@@ -179,10 +180,10 @@ class AppRepository(private val db: LemonaryDatabase) {
         for (table in listOf("library_items", "update_items", "history_items")) {
           write.delete(table, "source_id = ?", arrayOf(id.toString()))
         }
+        write.delete("library_group_items", "source_id = ?", arrayOf(id.toString()))
         write.delete("source_credentials", "source_id = ?", arrayOf(id.toString()))
         write.delete("sources", "id = ?", arrayOf(id.toString()))
       }
-      pruneOrphanedGroupTitles(write)
       write.setTransactionSuccessful()
     } finally {
       write.endTransaction()
@@ -271,14 +272,24 @@ class AppRepository(private val db: LemonaryDatabase) {
             DuplicateGrouper.normalize(old.title) == DuplicateGrouper.normalize(candidate.title)
         }
         if (keptCandidate != null && keptCandidate.key != old.key) {
-          // Library group membership is keyed by title, so a re-keyed series
-          // keeps its group automatically.
+          // Keep visual group memberships attached when a same-series row merges
+          // into the series URL's item key.
+          write.execSQL(
+            "INSERT OR IGNORE INTO library_group_items (group_id, source_id, item_key) " +
+              "SELECT group_id, source_id, ? FROM library_group_items WHERE source_id = ? AND item_key = ?",
+            arrayOf(keptCandidate.key, sourceId, old.key),
+          )
+          write.delete(
+            "library_group_items",
+            "source_id = ? AND item_key = ?",
+            arrayOf(sourceId.toString(), old.key),
+          )
         }
         if ((prune) || keptCandidate != null) {
           write.delete("library_items", "id = ?", arrayOf(old.id.toString()))
         }
       }
-      pruneOrphanedGroupTitles(write)
+      pruneOrphanedGroupItems(write)
       write.setTransactionSuccessful()
     } finally {
       write.endTransaction()
@@ -580,27 +591,14 @@ class AppRepository(private val db: LemonaryDatabase) {
 
   // --------------------------------------------------------- library groups
 
-  fun createLibraryGroup(
-    name: String,
-    titleKeys: Collection<String> = emptyList(),
-    now: Long = System.currentTimeMillis(),
-  ): Long {
+  fun createLibraryGroup(name: String, now: Long = System.currentTimeMillis()): Long {
     val trimmed = name.trim().take(60)
     if (trimmed.isEmpty()) return -1L
-    val write = db.writableDatabase
-    var id = -1L
-    write.beginTransaction()
-    try {
-      id = write.insertOrThrow(
-        "library_groups",
-        null,
-        db.contentValuesOf("name" to trimmed, "created_at" to now),
-      )
-      moveTitlesInTransaction(write, id, titleKeys)
-      write.setTransactionSuccessful()
-    } finally {
-      write.endTransaction()
-    }
+    val id = db.writableDatabase.insertOrThrow(
+      "library_groups",
+      null,
+      db.contentValuesOf("name" to trimmed, "created_at" to now),
+    )
     DataRefresh.notifyChanged()
     return id
   }
@@ -621,7 +619,7 @@ class AppRepository(private val db: LemonaryDatabase) {
     val write = db.writableDatabase
     write.beginTransaction()
     try {
-      write.delete("library_group_titles", "group_id = ?", arrayOf(id.toString()))
+      write.delete("library_group_items", "group_id = ?", arrayOf(id.toString()))
       write.delete("library_groups", "id = ?", arrayOf(id.toString()))
       write.setTransactionSuccessful()
     } finally {
@@ -630,13 +628,25 @@ class AppRepository(private val db: LemonaryDatabase) {
     DataRefresh.notifyChanged()
   }
 
-  /** Moves titles into [groupId], removing them from any other custom group. */
-  fun moveToLibraryGroup(groupId: Long, titleKeys: Collection<String>) {
-    if (titleKeys.isEmpty()) return
+  fun addToLibraryGroup(groupId: Long, entries: Collection<Pair<Long, String>>) {
+    addToLibraryGroups(listOf(groupId), entries)
+  }
+
+  fun addToLibraryGroups(groupIds: Collection<Long>, entries: Collection<Pair<Long, String>>) {
+    if (groupIds.isEmpty() || entries.isEmpty()) return
     val write = db.writableDatabase
     write.beginTransaction()
     try {
-      moveTitlesInTransaction(write, groupId, titleKeys)
+      for (groupId in groupIds) {
+        for ((sourceId, itemKey) in entries) {
+          write.insertWithOnConflict(
+            "library_group_items",
+            null,
+            db.contentValuesOf("group_id" to groupId, "source_id" to sourceId, "item_key" to itemKey),
+            SQLiteDatabase.CONFLICT_IGNORE,
+          )
+        }
+      }
       write.setTransactionSuccessful()
     } finally {
       write.endTransaction()
@@ -644,52 +654,25 @@ class AppRepository(private val db: LemonaryDatabase) {
     DataRefresh.notifyChanged()
   }
 
-  private fun moveTitlesInTransaction(
-    write: SQLiteDatabase,
-    groupId: Long,
-    titleKeys: Collection<String>,
-  ) {
-    for (key in titleKeys) {
-      write.delete("library_group_titles", "title_key = ?", arrayOf(key))
-      write.insertWithOnConflict(
-        "library_group_titles",
-        null,
-        db.contentValuesOf("group_id" to groupId, "title_key" to key),
-        SQLiteDatabase.CONFLICT_REPLACE,
-      )
-    }
+  private fun pruneOrphanedGroupItems(write: SQLiteDatabase) {
+    write.execSQL(
+      "DELETE FROM library_group_items WHERE NOT EXISTS (" +
+        "SELECT 1 FROM library_items li WHERE li.source_id = library_group_items.source_id " +
+        "AND li.item_key = library_group_items.item_key)",
+    )
   }
 
-  private fun pruneOrphanedGroupTitles(write: SQLiteDatabase) {
-    val present = HashSet<String>()
-    write.rawQuery(
-      "SELECT li.title, s.is_video FROM library_items li JOIN sources s ON s.id = li.source_id",
-      null,
-    ).use { c ->
-      while (c.moveToNext()) {
-        present += LibraryGrouping.titleKey(c.getString(0), c.getInt(1) != 0)
-      }
-    }
-    val stale = mutableListOf<String>()
-    write.rawQuery("SELECT DISTINCT title_key FROM library_group_titles", null).use { c ->
-      while (c.moveToNext()) {
-        val key = c.getString(0)
-        if (key !in present) stale += key
-      }
-    }
-    for (key in stale) {
-      write.delete("library_group_titles", "title_key = ?", arrayOf(key))
-    }
-  }
-
-  /** Removes titles from whichever custom group they belong to. */
-  fun ungroupLibraryTitles(titleKeys: Collection<String>) {
-    if (titleKeys.isEmpty()) return
+  fun removeFromLibraryGroup(groupId: Long, entries: Collection<Pair<Long, String>>) {
+    if (entries.isEmpty()) return
     val write = db.writableDatabase
     write.beginTransaction()
     try {
-      for (key in titleKeys) {
-        write.delete("library_group_titles", "title_key = ?", arrayOf(key))
+      for ((sourceId, itemKey) in entries) {
+        write.delete(
+          "library_group_items",
+          "group_id = ? AND source_id = ? AND item_key = ?",
+          arrayOf(groupId.toString(), sourceId.toString(), itemKey),
+        )
       }
       write.setTransactionSuccessful()
     } finally {
@@ -867,12 +850,12 @@ class AppRepository(private val db: LemonaryDatabase) {
   }
 
   fun exportLibraryGroupItems(): List<BackupLibraryGroupItem> = db.readableDatabase.rawQuery(
-    "SELECT group_id, title_key FROM library_group_titles ORDER BY group_id, title_key",
+    "SELECT group_id, source_id, item_key FROM library_group_items ORDER BY group_id, source_id, item_key",
     null,
   ).use { c ->
     buildList {
       while (c.moveToNext()) {
-        add(BackupLibraryGroupItem(groupId = c.getLong(0), titleKey = c.getString(1)))
+        add(BackupLibraryGroupItem(groupId = c.getLong(0), sourceId = c.getLong(1), itemKey = c.getString(2)))
       }
     }
   }
@@ -914,7 +897,7 @@ class AppRepository(private val db: LemonaryDatabase) {
     try {
       for (table in listOf(
         "library_items", "update_items", "history_items", "sources", "ignored_pairs", "sync_log",
-        "library_group_titles", "library_groups",
+        "library_group_items", "library_groups",
       )) {
         write.delete(table, null, null)
       }
@@ -1023,20 +1006,25 @@ class AppRepository(private val db: LemonaryDatabase) {
         )
       }
       val sourceMedia = file.sources.associate { it.id to it.isVideo }
-      val entryTitleKeys = file.library.associate { item ->
-        (item.sourceId to item.itemKey) to LibraryGrouping.titleKey(
-          item.title,
-          sourceMedia[item.sourceId] ?: false,
-        )
-      }
+      val entriesByTitleKey = file.library.groupBy { item ->
+        LibraryGrouping.titleKey(item.title, sourceMedia[item.sourceId] ?: false)
+      }.mapValues { (_, items) -> items.map { it.sourceId to it.itemKey } }
       for (item in file.libraryGroupItems) {
-        val key = item.titleKey.ifBlank { entryTitleKeys[item.sourceId to item.itemKey] } ?: continue
-        write.insertWithOnConflict(
-          "library_group_titles",
-          null,
-          db.contentValuesOf("group_id" to item.groupId, "title_key" to key),
-          SQLiteDatabase.CONFLICT_IGNORE,
-        )
+        val pairs = if (item.titleKey.isNotBlank()) {
+          entriesByTitleKey[item.titleKey].orEmpty()
+        } else if (item.itemKey.isNotBlank()) {
+          listOf(item.sourceId to item.itemKey)
+        } else {
+          emptyList()
+        }
+        for ((sourceId, itemKey) in pairs) {
+          write.insertWithOnConflict(
+            "library_group_items",
+            null,
+            db.contentValuesOf("group_id" to item.groupId, "source_id" to sourceId, "item_key" to itemKey),
+            SQLiteDatabase.CONFLICT_IGNORE,
+          )
+        }
       }
       if (replaceBrowserData) {
         for (login in file.savedLogins) {
@@ -1055,7 +1043,7 @@ class AppRepository(private val db: LemonaryDatabase) {
           )
         }
       }
-      pruneOrphanedGroupTitles(write)
+      pruneOrphanedGroupItems(write)
       write.setTransactionSuccessful()
     } finally {
       write.endTransaction()
@@ -1310,21 +1298,27 @@ class AppRepository(private val db: LemonaryDatabase) {
         }
       }
       val sourceMedia = file.sources.associate { it.id to it.isVideo }
-      val entryTitleKeys = file.library.associate { item ->
-        (item.sourceId to item.itemKey) to LibraryGrouping.titleKey(
-          item.title,
-          sourceMedia[item.sourceId] ?: false,
-        )
-      }
+      val entriesByTitleKey = file.library.groupBy { item ->
+        LibraryGrouping.titleKey(item.title, sourceMedia[item.sourceId] ?: false)
+      }.mapValues { (_, items) -> items.map { it.sourceId to it.itemKey } }
       for (item in file.libraryGroupItems) {
         val gid = groupMap[item.groupId] ?: continue
-        val key = item.titleKey.ifBlank { entryTitleKeys[item.sourceId to item.itemKey] } ?: continue
-        write.insertWithOnConflict(
-          "library_group_titles",
-          null,
-          db.contentValuesOf("group_id" to gid, "title_key" to key),
-          SQLiteDatabase.CONFLICT_IGNORE,
-        )
+        val pairs = if (item.titleKey.isNotBlank()) {
+          entriesByTitleKey[item.titleKey].orEmpty()
+        } else if (item.itemKey.isNotBlank()) {
+          listOf(item.sourceId to item.itemKey)
+        } else {
+          emptyList()
+        }
+        for ((originalSourceId, itemKey) in pairs) {
+          val sid = sourceMap[originalSourceId] ?: continue
+          write.insertWithOnConflict(
+            "library_group_items",
+            null,
+            db.contentValuesOf("group_id" to gid, "source_id" to sid, "item_key" to itemKey),
+            SQLiteDatabase.CONFLICT_IGNORE,
+          )
+        }
       }
       if (file.settings.includeBrowserData) {
         for (login in file.savedLogins) {
@@ -1349,7 +1343,7 @@ class AppRepository(private val db: LemonaryDatabase) {
           )
         }
       }
-      pruneOrphanedGroupTitles(write)
+      pruneOrphanedGroupItems(write)
       write.setTransactionSuccessful()
     } finally {
       write.endTransaction()

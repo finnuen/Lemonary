@@ -140,9 +140,10 @@ fun LibraryScreen(
   onToggleExcludedSite: (LibraryMediaFilter, Long) -> Unit,
   onSetHideFinished: (Boolean) -> Unit,
   onSetGroupFilter: (LibraryGroupFilter) -> Unit,
-  onCreateGroup: (String, List<String>) -> Unit,
-  onMoveToGroup: (Long, List<String>) -> Unit,
-  onUngroupTitles: (List<String>) -> Unit,
+  onCreateGroup: (String, List<Pair<Long, String>>) -> Unit,
+  onAddToGroup: (Long, List<Pair<Long, String>>) -> Unit,
+  onAddToGroups: (List<Long>, List<Pair<Long, String>>) -> Unit,
+  onRemoveFromGroup: (Long, List<Pair<Long, String>>) -> Unit,
   onRenameGroup: (Long, String) -> Unit,
   onDeleteGroup: (Long) -> Unit,
 ) {
@@ -164,7 +165,9 @@ fun LibraryScreen(
 
   var selectMode by remember { mutableStateOf(false) }
   var selectedCards by remember { mutableStateOf(emptySet<String>()) }
-  var moveToGroupOpen by remember { mutableStateOf(false) }
+  var addToGroupOpen by remember { mutableStateOf(false) }
+  var ungroupOpen by remember { mutableStateOf(false) }
+  var checkedGroups by remember { mutableStateOf(emptySet<Long>()) }
   var newGroupDialog by remember { mutableStateOf(false) }
   var newGroupName by remember { mutableStateOf("") }
   val newGroupFocus = remember { FocusRequester() }
@@ -212,8 +215,17 @@ fun LibraryScreen(
     }
   }
   val activeGroupFilter = settings.libraryGroupFilter
-  val groupTitles = state.libraryGroupTitles
-  val groupedTitleKeys = remember(groupTitles) { groupTitles.mapTo(HashSet()) { it.titleKey } }
+  val groupItems = state.libraryGroupItems
+  val memberships = remember(groupItems) {
+    val map = HashMap<Long, MutableSet<Pair<Long, String>>>()
+    for (item in groupItems) {
+      map.getOrPut(item.groupId) { HashSet() }.add(item.sourceId to item.itemKey)
+    }
+    map
+  }
+  val memberPairs = remember(groupItems) {
+    groupItems.mapTo(HashSet()) { it.sourceId to it.itemKey }
+  }
   val hasAnyLibraryFeed = availableSources.isNotEmpty()
   val visible = remember(
     state.groups,
@@ -227,19 +239,19 @@ fun LibraryScreen(
     settings.libraryMediaSeparation,
     settings.hideFinished,
     activeGroupFilter,
-    groupTitles,
+    groupItems,
   ) {
     val q = query.trim()
     val filtered = state.groups.filter { group ->
       val filterOk = group.entries.any { entryMatches(it.sourceId, it.sourceIsAnime) }
       val queryOk = q.isEmpty() || group.entries.any { it.title.contains(q, ignoreCase = true) }
       val finishedOk = !settings.hideFinished || group.entries.any { !ChapterText.isFinished(it.subtitle) }
-      val groupKeys = group.entries.mapTo(HashSet()) { LibraryGrouping.titleKey(it) }
       val groupOk = when (activeGroupFilter) {
         LibraryGroupFilter.All -> true
-        LibraryGroupFilter.Ungrouped -> groupKeys.none { it in groupedTitleKeys }
-        is LibraryGroupFilter.Custom -> groupTitles.any {
-          it.groupId == activeGroupFilter.groupId && it.titleKey in groupKeys
+        LibraryGroupFilter.Ungrouped -> group.entries.none { (it.sourceId to it.itemKey) in memberPairs }
+        is LibraryGroupFilter.Custom -> {
+          val set = memberships[activeGroupFilter.groupId].orEmpty()
+          group.entries.any { (it.sourceId to it.itemKey) in set }
         }
       }
       filterOk && queryOk && finishedOk && groupOk
@@ -247,12 +259,10 @@ fun LibraryScreen(
     LibraryOrder.sort(filtered, settings.librarySort, settings.librarySortDescending, settings.libraryMediaSeparation)
   }
 
-  fun selectedTitleKeys(): List<String> =
+  fun selectedEntries(): List<Pair<Long, String>> =
     state.groups.filter { it.key in selectedCards }
-      .flatMap { group -> group.entries.map { LibraryGrouping.titleKey(it) } }
+      .flatMap { group -> group.entries.map { it.sourceId to it.itemKey } }
       .distinct()
-  val selectedKeys = selectedTitleKeys()
-  val selectedHasGroup = selectedKeys.any { it in groupedTitleKeys }
 
   fun exitSelectMode() {
     selectMode = false
@@ -455,23 +465,29 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            if (selectedHasGroup) {
-              OutlinedButton(
-                onClick = {
-                  onUngroupTitles(selectedKeys)
+            OutlinedButton(
+              onClick = {
+                val filter = activeGroupFilter
+                if (filter is LibraryGroupFilter.Custom) {
+                  onRemoveFromGroup(filter.groupId, selectedEntries())
                   exitSelectMode()
-                },
-                enabled = selectedCards.isNotEmpty(),
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Lavender),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-              ) {
-                Text("Ungroup", fontWeight = FontWeight.SemiBold, color = Lavender)
-              }
+                } else {
+                  ungroupOpen = true
+                }
+              },
+              enabled = selectedCards.isNotEmpty(),
+              modifier = Modifier.weight(1f),
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, Lavender),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+              Text("Ungroup", fontWeight = FontWeight.SemiBold, color = Lavender)
             }
             Button(
-              onClick = { moveToGroupOpen = true },
+              onClick = {
+                checkedGroups = emptySet()
+                addToGroupOpen = true
+              },
               enabled = selectedCards.isNotEmpty(),
               modifier = Modifier.weight(1f),
               shape = RoundedCornerShape(12.dp),
@@ -481,7 +497,7 @@ fun LibraryScreen(
                 contentColor = OnLavender,
               ),
             ) {
-              Text("Move to a group", fontWeight = FontWeight.SemiBold, color = OnLavender)
+              Text("Add to a group", fontWeight = FontWeight.SemiBold, color = OnLavender)
             }
           }
         }
@@ -890,19 +906,19 @@ fun LibraryScreen(
     }
   }
 
-  if (moveToGroupOpen) {
+  if (addToGroupOpen) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
-      onDismissRequest = { moveToGroupOpen = false },
+      onDismissRequest = { addToGroupOpen = false },
       sheetState = sheetState,
       containerColor = InkRaised,
       dragHandle = { SheetHandle() },
     ) {
       Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Text("Move to a group", style = MaterialTheme.typography.titleLarge, color = TextMain)
+        Text("Add to a group", style = MaterialTheme.typography.titleLarge, color = TextMain)
         Spacer(Modifier.height(4.dp))
         Text(
-          "${selectedCards.size} selected card${if (selectedCards.size == 1) "" else "s"}. Tap a group to move selected titles there.",
+          "${selectedCards.size} selected card${if (selectedCards.size == 1) "" else "s"}. Tap a group name to add to that group only, or tick several groups and tap Add to group.",
           style = MaterialTheme.typography.bodySmall,
           color = TextMuted,
         )
@@ -913,63 +929,129 @@ fun LibraryScreen(
           }
           state.libraryGroups.forEach { group ->
             Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable {
-                  onMoveToGroup(group.id, selectedKeys)
-                  moveToGroupOpen = false
-                  exitSelectMode()
-                }
-                .padding(horizontal = 4.dp, vertical = 12.dp),
+              modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              val inThisGroup = selectedKeys.any { key ->
-                groupTitles.any { it.groupId == group.id && it.titleKey == key }
-              }
-              Text(
-                text = group.name,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-                color = TextMain,
-                fontWeight = if (inThisGroup) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+              Checkbox(
+                checked = group.id in checkedGroups,
+                onCheckedChange = { checked ->
+                  checkedGroups = if (checked) checkedGroups + group.id else checkedGroups - group.id
+                },
+                colors = CheckboxDefaults.colors(
+                  checkedColor = Lavender,
+                  checkmarkColor = OnLavender,
+                  uncheckedColor = TextMuted,
+                ),
               )
-              if (inThisGroup) {
-                Icon(Icons.Rounded.Check, contentDescription = "Current group", tint = Lavender, modifier = Modifier.size(18.dp))
+              Row(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable {
+                    onAddToGroup(group.id, selectedEntries())
+                    addToGroupOpen = false
+                    exitSelectMode()
+                  }
+                  .padding(horizontal = 4.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = group.name,
+                  modifier = Modifier.weight(1f),
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = TextMain,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = TextMuted, modifier = Modifier.size(17.dp))
               }
             }
           }
         }
-        if (selectedHasGroup) {
-          Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           OutlinedButton(
             onClick = {
-              onUngroupTitles(selectedKeys)
-              moveToGroupOpen = false
-              exitSelectMode()
+              addToGroupOpen = false
+              newGroupName = ""
+              newGroupDialog = true
             },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.weight(1f).height(48.dp),
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, Lavender),
           ) {
-            Text("Ungroup", fontWeight = FontWeight.SemiBold, color = Lavender)
+            Text("+ New group", fontWeight = FontWeight.SemiBold, color = Lavender)
+          }
+          Button(
+            onClick = {
+              onAddToGroups(checkedGroups.toList(), selectedEntries())
+              addToGroupOpen = false
+              exitSelectMode()
+            },
+            enabled = checkedGroups.isNotEmpty() && selectedCards.isNotEmpty(),
+            modifier = Modifier.weight(1f).height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = Lavender,
+              contentColor = OnLavender,
+            ),
+          ) {
+            Text("Add to group", fontWeight = FontWeight.SemiBold, color = OnLavender)
           }
         }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-          onClick = {
-            moveToGroupOpen = false
-            newGroupName = ""
-            newGroupDialog = true
-          },
-          modifier = Modifier.fillMaxWidth().height(48.dp),
-          shape = RoundedCornerShape(14.dp),
-          border = BorderStroke(1.dp, Lavender),
-        ) {
-          Text("+ New group", fontWeight = FontWeight.SemiBold, color = Lavender)
+      }
+    }
+  }
+
+  if (ungroupOpen) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val selectedPairs = selectedEntries().toSet()
+    val groupsWithSelection = state.libraryGroups.filter { group ->
+      state.libraryGroupItems.any { it.groupId == group.id && (it.sourceId to it.itemKey) in selectedPairs }
+    }
+    ModalBottomSheet(
+      onDismissRequest = { ungroupOpen = false },
+      sheetState = sheetState,
+      containerColor = InkRaised,
+      dragHandle = { SheetHandle() },
+    ) {
+      Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+        Text("Ungroup", style = MaterialTheme.typography.titleLarge, color = TextMain)
+        Spacer(Modifier.height(4.dp))
+        Text(
+          "Groups containing the selected card${if (selectedCards.size == 1) "" else "s"}. Tap the exit icon to remove them from that group.",
+          style = MaterialTheme.typography.bodySmall,
+          color = TextMuted,
+        )
+        Spacer(Modifier.height(12.dp))
+        Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+          if (groupsWithSelection.isEmpty()) {
+            Text("The selected cards are not in any group.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+          }
+          groupsWithSelection.forEach { group ->
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = group.name,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              IconButton(
+                onClick = { onRemoveFromGroup(group.id, selectedEntries()) },
+                modifier = Modifier.size(42.dp),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Remove from ${group.name}", tint = TextMuted, modifier = Modifier.size(20.dp))
+              }
+            }
+          }
         }
       }
     }
@@ -1007,7 +1089,7 @@ fun LibraryScreen(
         TextButton(
           enabled = newGroupName.isNotBlank(),
           onClick = {
-            onCreateGroup(newGroupName.trim(), selectedTitleKeys())
+            onCreateGroup(newGroupName.trim(), selectedEntries())
             newGroupDialog = false
             exitSelectMode()
           },

@@ -12,7 +12,7 @@ class LemonaryDatabase(
   context.applicationContext,
   dbName,
   null,
-  10,
+  11,
 ) {
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
@@ -114,9 +114,11 @@ class LemonaryDatabase(
     )
     db.execSQL(
       """
-      CREATE TABLE library_group_titles (
+      CREATE TABLE library_group_items (
         group_id INTEGER NOT NULL,
-        title_key TEXT NOT NULL PRIMARY KEY NOT NULL
+        source_id INTEGER NOT NULL,
+        item_key TEXT NOT NULL,
+        PRIMARY KEY(group_id, source_id, item_key)
       )
       """.trimIndent(),
     )
@@ -134,7 +136,6 @@ class LemonaryDatabase(
     db.execSQL("CREATE INDEX idx_updates_seen ON update_items(first_seen_at)")
     db.execSQL("CREATE INDEX idx_history_time ON history_items(occurred_at)")
     db.execSQL("CREATE INDEX idx_sync_log_at ON sync_log(at)")
-    db.execSQL("CREATE INDEX idx_library_group_titles_group ON library_group_titles(group_id)")
   }
 
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -226,43 +227,58 @@ class LemonaryDatabase(
         """.trimIndent(),
       )
     }
-    if (oldVersion < 10) {
-      // Group membership is per title entity, not per site entry, and a title
-      // may belong to at most one custom group. Migrate old entry rows by
-      // mapping each entry to its title key; keep the first (lowest) group.
+    if (oldVersion < 11) {
+      // v10 briefly stored one group per title key. Return to entry-keyed
+      // memberships (a title can be in several groups); map v10 title rows
+      // back to every matching Library entry before dropping that table.
+      // Databases older than v10 still have library_group_items untouched.
       db.execSQL(
         """
-        CREATE TABLE IF NOT EXISTS library_group_titles (
+        CREATE TABLE IF NOT EXISTS library_group_items (
           group_id INTEGER NOT NULL,
-          title_key TEXT NOT NULL PRIMARY KEY NOT NULL
+          source_id INTEGER NOT NULL,
+          item_key TEXT NOT NULL,
+          PRIMARY KEY(group_id, source_id, item_key)
         )
         """.trimIndent(),
       )
-      val kept = LinkedHashMap<String, Long>()
+      val groupsByTitleKey = LinkedHashMap<String, MutableList<Long>>()
       runCatching {
         db.rawQuery(
-          "SELECT gi.group_id, li.title, s.is_video FROM library_group_items gi " +
-            "JOIN library_items li ON li.source_id = gi.source_id AND li.item_key = gi.item_key " +
-            "JOIN sources s ON s.id = li.source_id " +
-            "ORDER BY gi.group_id ASC, gi.source_id ASC, gi.item_key ASC",
+          "SELECT group_id, title_key FROM library_group_titles ORDER BY group_id ASC, title_key ASC",
           null,
         ).use { c ->
           while (c.moveToNext()) {
-            val key = LibraryGrouping.titleKey(c.getString(1), c.getInt(2) != 0)
-            if (key.isNotBlank() && key !in kept) kept[key] = c.getLong(0)
+            val key = c.getString(1)
+            if (key.isNotBlank()) groupsByTitleKey.getOrPut(key) { mutableListOf() } += c.getLong(0)
           }
         }
       }
-      for ((key, groupId) in kept) {
-        db.insertWithOnConflict(
-          "library_group_titles",
-          null,
-          contentValuesOf("group_id" to groupId, "title_key" to key),
-          SQLiteDatabase.CONFLICT_IGNORE,
-        )
+      if (groupsByTitleKey.isNotEmpty()) {
+        runCatching {
+          db.rawQuery(
+            "SELECT li.source_id, li.item_key, li.title, s.is_video FROM library_items li " +
+              "JOIN sources s ON s.id = li.source_id",
+            null,
+          ).use { c ->
+            val rows = mutableListOf<Triple<Long, Long, String>>()
+            while (c.moveToNext()) {
+              val key = LibraryGrouping.titleKey(c.getString(2), c.getInt(3) != 0)
+              val groups = groupsByTitleKey[key] ?: continue
+              for (groupId in groups) rows += Triple(groupId, c.getLong(0), c.getString(1))
+            }
+            for ((groupId, sourceId, itemKey) in rows) {
+              db.insertWithOnConflict(
+                "library_group_items",
+                null,
+                contentValuesOf("group_id" to groupId, "source_id" to sourceId, "item_key" to itemKey),
+                SQLiteDatabase.CONFLICT_IGNORE,
+              )
+            }
+          }
+        }
       }
-      db.execSQL("DROP TABLE IF EXISTS library_group_items")
-      db.execSQL("CREATE INDEX IF NOT EXISTS idx_library_group_titles_group ON library_group_titles(group_id)")
+      db.execSQL("DROP TABLE IF EXISTS library_group_titles")
     }
   }
 
