@@ -285,7 +285,7 @@ class AppRepository(private val db: LemonaryDatabase) {
             arrayOf(sourceId.toString(), old.key),
           )
         }
-        if ((prune && prepared.isNotEmpty()) || keptCandidate != null) {
+        if ((prune) || keptCandidate != null) {
           write.delete("library_items", "id = ?", arrayOf(old.id.toString()))
         }
       }

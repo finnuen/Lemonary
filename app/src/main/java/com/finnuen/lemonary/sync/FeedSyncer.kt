@@ -69,7 +69,13 @@ class FeedSyncer(
       reachedAnything = true
       if (result.items.isEmpty()) {
         // A rendered page with no entries is not an error: a fresh account or
-        // a quiet week looks exactly like this. Keep it as a quiet note.
+        // a quiet week looks exactly like this. Keep it as a quiet note, but a
+        // successful empty Library read still clears stale Library rows.
+        if (kind == FeedKind.LIBRARY) {
+          withContext(Dispatchers.IO) {
+            repo.applyLibrary(source.id, emptyList(), now, prune = !result.truncated)
+          }
+        }
         notes += "${kind.label} page is empty"
         log(source, kind, "empty", "page is empty", now)
         continue

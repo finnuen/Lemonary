@@ -8,7 +8,7 @@ Lemonary is a simple, dark Android shelf for the manga and anime sites you alrea
 
 ![Lemonary Library and Browse screens](docs/screenshot.png)
 
-Current version: **1.6**.
+Current version: **1.7**.
 
 ## What it does
 
@@ -17,7 +17,7 @@ Current version: **1.6**.
 - **Progress badges.** Cards show how many chapters or episodes are left when the site gives a current and total count. When no reliable total is available, the card shows **No tracker** instead of a guessed number.
 - **Updates and History.** Unread updates, duplicate updates from different sites folded into one row, and history grouped by day.
 - **Browse search.** Search your sites from one bar. Results use the Library layout, with Manga above Anime, and sites that cannot be searched get an **Open in browser** fallback.
-- **Built-in browser.** A warm WebView with fullscreen video, keep-screen-on during playback, saved-login fill, ad/tracker blocking and pull-to-reload. System Back closes the browser; toolbar Back walks page history.
+- **Built-in browser.** A warm WebView with fullscreen video, keep-screen-on during playback, saved-login fill and ad/tracker blocking. System Back closes the browser; toolbar Back walks page history.
 - **Background sync.** Settings → **Auto-update every** checks your sites on a schedule and notifies you about new chapters or episodes. It needs **Display over other apps** permission and can be helped by allowing Lemonary to ignore battery optimization.
 - **Ad blocking.** Bundled MIT host list works offline. Larger EasyList/EasyPrivacy and uBlock Origin rules download separately from `finnuen/lemonary-adblock`.
 - **Backup.** Encrypted export/import and optional auto-backup, with browser data (cookies and saved logins) included by default.
@@ -36,7 +36,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk21'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -KeepVersion
 ```
 
-The script runs unit tests, builds the APK and copies it to `build\Lemonary_v1.6.apk`. Use `-Release` with a gitignored `keystore.properties` for a signed release APK. Direct check: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
+The script runs unit tests, builds the APK and copies it to `build\Lemonary_v1.7.apk`. Use `-Release` with a gitignored `keystore.properties` for a signed release APK. Direct check: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
 
 ## License
 

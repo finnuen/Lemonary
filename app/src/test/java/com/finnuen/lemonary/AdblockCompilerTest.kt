@@ -147,5 +147,23 @@ class AdblockCompilerTest {
         "https://example.org/manga/999.html",
       ),
     )
+    assertTrue(
+      UrlTools.sameSeries(
+        "https://example.org/manga/t7LM",
+        "https://example.org/read/t7LM/gCJmOr#rs=p:10",
+      ),
+    )
+    assertTrue(
+      UrlTools.sameSeries(
+        "https://example.org/manga/t7LM/chapter-5",
+        "https://example.org/manga/t7LM/chapter-6",
+      ),
+    )
+    assertFalse(
+      UrlTools.sameSeries(
+        "https://example.org/manga/abc1",
+        "https://example.org/manga/xyz2",
+      ),
+    )
   }
 }

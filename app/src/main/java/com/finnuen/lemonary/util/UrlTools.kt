@@ -89,8 +89,27 @@ object UrlTools {
     fun stem(value: String): String = value.replace(htmlExtensionRegex, "")
     val sa = stem(ca)
     val sb = stem(cb)
-    return ca.startsWith("$sb/") || cb.startsWith("$sa/")
+    if (ca.startsWith("$sb/") || cb.startsWith("$sa/")) return true
+    // Same host and a shared meaningful path token also identifies one series
+    // across reader links: /manga/ID vs /read/ID/chapter. Generic route words
+    // and chapter/volume tokens are ignored.
+    val ua = runCatching { URI(ca) }.getOrNull() ?: return false
+    val ub = runCatching { URI(cb) }.getOrNull() ?: return false
+    if (!ua.host.equals(ub.host, ignoreCase = true)) return false
+    fun tokens(path: String?): Set<String> =
+      (path ?: "").split('/')
+        .map { it.trim().lowercase(Locale.ROOT) }
+        .filter { it.length >= 4 && !seriesRouteToken.matches(it) }
+        .toSet()
+    val ta = tokens(ua.path)
+    val tb = tokens(ub.path)
+    return ta.isNotEmpty() && tb.isNotEmpty() && ta.any { it in tb }
   }
+
+  private val seriesRouteToken = Regex(
+    """(?:\d{1,4}|(?:chapter|ch|episode|ep|vol|volume|read|reader|manga|comic|title|series|watch|anime|book|novel|webtoon|info|view|show|user|profile|bookmarks?|followed|home|page)(?:[-_].*)?)""",
+    RegexOption.IGNORE_CASE,
+  )
 
   /** The host shown under a source name, with a leading www. removed. */
   fun hostLabel(url: String): String = try {

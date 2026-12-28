@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.finnuen.lemonary.data.FeedKind
@@ -145,7 +144,6 @@ fun BrowserScreen(
   val openState = rememberUpdatedState(isOpen)
 
   var webView by remember { mutableStateOf<WebView?>(null) }
-  var swipeRefresh by remember { mutableStateOf<SwipeRefreshLayout?>(null) }
   // Build the warm WebView after the first frame so app launch paints without
   // waiting for Chromium initialization. Requests opened earlier simply wait
   // for the webView state to arrive (see LaunchedEffect(request, webView)).
@@ -631,19 +629,7 @@ fun BrowserScreen(
     if (webViewReady) AndroidView(
       modifier = Modifier.fillMaxSize(),
       factory = { ctx ->
-        // Strict pull-to-reload: only a long deliberate pull from the very top
-        // triggers a reload; normal scrolling and short pulls do nothing.
-        val swipe = SwipeRefreshLayout(ctx).apply {
-          layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-          )
-          setDistanceToTriggerSync((200 * ctx.resources.displayMetrics.density).toInt())
-          setColorSchemeColors(android.graphics.Color.parseColor("#C9C3FF"))
-          setProgressBackgroundColorSchemeColor(android.graphics.Color.parseColor("#1A1A22"))
-          isEnabled = false
-        }
-        val web = WebView(ctx).apply {
+        WebView(ctx).apply {
           // Compose's AndroidView otherwise leaves the child on WRAP_CONTENT
           // layout params. A WebView that wraps its content gives Chromium a
           // zero-height layout viewport, so CSS 100vh/100dvh compute to 0px
@@ -763,7 +749,6 @@ fun BrowserScreen(
             override fun onPageFinished(view: WebView?, url: String?) {
               super.onPageFinished(view, url)
               injectAdblock(view)
-              swipeRefresh?.isRefreshing = false
               if (!url.isNullOrBlank()) {
                 currentUrl = url
                 pageUrlRef.set(url)
@@ -815,31 +800,12 @@ fun BrowserScreen(
           // The WebView is created just after the first frame; a request
           // arriving before its first layout still waits through loadWhenLaidOut.
         }
-        swipe.addView(web, ViewGroup.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.MATCH_PARENT,
-        ))
-        swipe.setOnRefreshListener {
-          if (openState.value && fullscreenView == null && !loading) {
-            web.reload()
-          } else {
-            swipe.isRefreshing = false
-          }
-        }
-        swipeRefresh = swipe
-        swipe
       },
-      update = { swipe ->
-        swipe.isEnabled = isOpen && fullscreenView == null && !loading
-        if (!isOpen) swipe.isRefreshing = false
-      },
-      onRelease = { swipe ->
-        val view = swipe.getChildAt(0) as? WebView
+      onRelease = { view ->
         runCatching { CookieManager.getInstance().flush() }
-        runCatching { view?.stopLoading() }
-        runCatching { view?.destroy() }
+        runCatching { view.stopLoading() }
+        runCatching { view.destroy() }
         if (webView === view) webView = null
-        if (swipeRefresh === swipe) swipeRefresh = null
       },
     )
   }

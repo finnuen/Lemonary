@@ -476,7 +476,22 @@ window.__lemonaryExtract = function () {
   }
 
   function insideChrome(el) {
-    return !!(el.closest && el.closest('nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"]'));
+    return !!(el.closest && el.closest('nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"], [data-nav-page]'));
+  }
+
+  function looksLikeSiteChrome(el) {
+    try {
+      if (!el) return false;
+      if (el.hasAttribute && (el.hasAttribute('data-nav-page') || el.hasAttribute('data-nav') || el.hasAttribute('data-tip'))) return true;
+      var node = el;
+      for (var depth = 0; depth < 3 && node && node !== document.body; depth++, node = node.parentElement) {
+        var cls = (typeof node.className === 'string' ? node.className : (node.getAttribute ? (node.getAttribute('class') || '') : '')) + ' ' + (node.id || '');
+        if (/(^|[\s_-])(logo|brand|navbar|navigation|menu|sidebar|header|footer|breadcrumb|topbar|bottombar|tabbar|guide|drawer|masthead)([\s_-]|$)/i.test(cls)) return true;
+      }
+      var aria = (el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title') || '')) || '';
+      if (/^(home|back|menu|close|search|settings|profile|login|sign in|sign up|logo)$/i.test(clean(aria))) return true;
+    } catch (e) {}
+    return false;
   }
 
   function imageSrc(img) {
@@ -759,6 +774,7 @@ window.__lemonaryExtract = function () {
     for (var i = 0; i < anchors.length; i++) {
       var a = anchors[i];
       if (insideChrome(a)) continue;
+      if (looksLikeSiteChrome(a)) continue;
       var href = absUrl(a.getAttribute('href'));
       if (!usableHref(href)) continue;
       var lines = splitLines(a.innerText || '');
