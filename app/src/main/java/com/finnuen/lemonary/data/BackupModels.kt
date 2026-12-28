@@ -142,8 +142,9 @@ data class BackupLibraryGroup(
 @Serializable
 data class BackupLibraryGroupItem(
   val groupId: Long,
-  val sourceId: Long,
-  val itemKey: String,
+  val sourceId: Long = 0,
+  val itemKey: String = "",
+  val titleKey: String = "",
 )
 
 @Serializable

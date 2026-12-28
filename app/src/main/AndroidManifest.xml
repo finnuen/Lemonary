@@ -12,6 +12,7 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
   <application
+    android:name=".LemonaryApplication"
     android:allowBackup="false"
     android:enableOnBackInvokedCallback="true"
     android:hardwareAccelerated="true"

@@ -16,7 +16,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import com.finnuen.lemonary.R
 import com.finnuen.lemonary.data.BackupKeyStore
+import com.finnuen.lemonary.data.DnsSettings
 import com.finnuen.lemonary.data.LibraryDisplayMode
+import com.finnuen.lemonary.util.AppRestart
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -65,6 +68,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -138,6 +143,8 @@ fun SettingsScreen(
   onSetAutoRetry: (Boolean) -> Unit,
   onSetAdBlock: (Boolean) -> Unit,
   onUpdateBlocklist: () -> Unit,
+  onSetDnsProvider: (String) -> Unit,
+  onAddCustomDns: (String) -> Unit,
   onClearBrowsingData: () -> Unit,
   onClearBrowsingCache: () -> Unit,
   onSetGrouping: (Boolean) -> Unit,
@@ -150,6 +157,11 @@ fun SettingsScreen(
 ) {
   var intervalDialog by remember { mutableStateOf(false) }
   var clearBrowsingDialog by remember { mutableStateOf(false) }
+  var dnsMenuOpen by remember { mutableStateOf(false) }
+  var pendingDnsSelection by remember { mutableStateOf<String?>(null) }
+  var customDnsDialog by remember { mutableStateOf(false) }
+  var customDnsText by remember { mutableStateOf("") }
+  var customDnsError by remember { mutableStateOf<String?>(null) }
   var exportPasswordDialog by remember { mutableStateOf(false) }
   var exportPw by remember { mutableStateOf("") }
   var exportPw2 by remember { mutableStateOf("") }
@@ -363,6 +375,73 @@ fun SettingsScreen(
 
       Spacer(Modifier.height(20.dp))
       SectionLabel("BROWSING")
+      Box(Modifier.fillMaxWidth()) {
+        ActionRow(
+          icon = Icons.Rounded.Language,
+          title = "DNS",
+          subtitle = DnsSettings.label(settings.dnsProvider),
+          onClick = { dnsMenuOpen = true },
+        )
+        DropdownMenu(
+          expanded = dnsMenuOpen,
+          onDismissRequest = { dnsMenuOpen = false },
+          containerColor = InkRaised,
+        ) {
+          DnsSettings.presets.forEach { (key, label) ->
+            val selected = settings.dnsProvider == key
+            DropdownMenuItem(
+              text = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                  Text(
+                    text = label,
+                    modifier = Modifier.weight(1f),
+                    color = if (selected) Lavender else TextMain,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                  )
+                  if (selected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Lavender, modifier = Modifier.size(18.dp))
+                }
+              },
+              onClick = {
+                dnsMenuOpen = false
+                if (settings.dnsProvider != key) pendingDnsSelection = key
+              },
+            )
+          }
+          settings.customDnsServers.forEach { server ->
+            val selection = DnsSettings.customSelection(server)
+            val selected = settings.dnsProvider == selection
+            DropdownMenuItem(
+              text = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                  Text(
+                    text = server,
+                    modifier = Modifier.weight(1f),
+                    color = if (selected) Lavender else TextMain,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  if (selected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Lavender, modifier = Modifier.size(18.dp))
+                }
+              },
+              onClick = {
+                dnsMenuOpen = false
+                if (settings.dnsProvider != selection) pendingDnsSelection = selection
+              },
+            )
+          }
+          DropdownMenuItem(
+            text = { Text("+ Custom DNS", color = Lavender, fontWeight = FontWeight.SemiBold) },
+            onClick = {
+              dnsMenuOpen = false
+              customDnsText = ""
+              customDnsError = null
+              customDnsDialog = true
+            },
+          )
+        }
+      }
+      Spacer(Modifier.height(8.dp))
       ActionRow(
         icon = Icons.Rounded.DeleteSweep,
         title = "Clear browsing data",
@@ -525,6 +604,92 @@ fun SettingsScreen(
         modifier = Modifier.padding(horizontal = 4.dp),
       )
     }
+  }
+
+  pendingDnsSelection?.let { selection ->
+    AlertDialog(
+      onDismissRequest = { pendingDnsSelection = null },
+      containerColor = InkRaised,
+      titleContentColor = TextMain,
+      textContentColor = TextMuted,
+      title = { Text("Restart Lemonary?") },
+      text = {
+        Text(
+          "Changing DNS requires restarting Lemonary. The browser and sync pages will use ${DnsSettings.label(selection)} after the app restarts.",
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onSetDnsProvider(selection)
+            pendingDnsSelection = null
+            AppRestart.restart(context)
+          },
+        ) { Text("Restart now", color = Lavender) }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingDnsSelection = null }) { Text("Cancel", color = TextMuted) }
+      },
+    )
+  }
+
+  if (customDnsDialog) {
+    AlertDialog(
+      onDismissRequest = { customDnsDialog = false },
+      containerColor = InkRaised,
+      titleContentColor = TextMain,
+      textContentColor = TextMuted,
+      title = { Text("Custom DNS") },
+      text = {
+        Column {
+          OutlinedTextField(
+            value = customDnsText,
+            onValueChange = {
+              customDnsText = it.take(200)
+              customDnsError = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("IP, hostname, or https DoH URL") },
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = InkCard,
+              unfocusedContainerColor = InkCard,
+              focusedBorderColor = Lavender,
+              unfocusedBorderColor = InkOutline,
+              cursorColor = Lavender,
+              focusedLabelColor = Lavender,
+              unfocusedLabelColor = TextMuted,
+              focusedTextColor = TextMain,
+              unfocusedTextColor = TextMain,
+            ),
+          )
+          customDnsError?.let { error ->
+            Spacer(Modifier.height(6.dp))
+            Text(error, style = MaterialTheme.typography.bodySmall, color = ErrorRed)
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val error = DnsSettings.validateCustom(customDnsText)
+            if (error != null) {
+              customDnsError = error
+            } else if (settings.customDnsServers.any { DnsSettings.sameServer(it, customDnsText) }) {
+              customDnsError = "That DNS server is already in the list."
+            } else {
+              onAddCustomDns(DnsSettings.normalizeCustom(customDnsText))
+              customDnsDialog = false
+              Toast.makeText(context, "Custom DNS added.", Toast.LENGTH_SHORT).show()
+            }
+          },
+        ) { Text("Save", color = Lavender) }
+      },
+      dismissButton = {
+        TextButton(onClick = { customDnsDialog = false }) { Text("Cancel", color = TextMuted) }
+      },
+    )
   }
 
   if (clearBrowsingDialog) {

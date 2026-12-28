@@ -56,6 +56,7 @@ data class AppSettings(
   val librarySortDescending: Boolean = false,
   val libraryMediaSeparation: LibraryMediaSeparation = LibraryMediaSeparation.OFF,
   val libraryDisplayMode: LibraryDisplayMode = LibraryDisplayMode.STANDARD,
+  val libraryGroupFilter: LibraryGroupFilter = LibraryGroupFilter.All,
   val hideThumbnailIndicator: Boolean = false,
   val libraryFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
   val hideFinished: Boolean = false,
@@ -63,6 +64,8 @@ data class AppSettings(
   val excludedAnimeSites: Set<Long> = emptySet(),
   val excludedMangaSites: Set<Long> = emptySet(),
   val adBlockEnabled: Boolean = true,
+  val dnsProvider: String = DnsSettings.SYSTEM,
+  val customDnsServers: List<String> = emptyList(),
   val backgroundSyncEnabled: Boolean = true,
   val backgroundSyncMinutes: Int = 12 * 60,
   val notifyUpdates: Boolean = true,
@@ -109,6 +112,7 @@ class SettingsStore(context: Context) {
     librarySortDescending = prefs.getBoolean(KEY_SORT_DESC, false),
     libraryMediaSeparation = LibraryMediaSeparation.fromKey(prefs.getString(KEY_SEPARATE_MEDIA, null)),
     libraryDisplayMode = LibraryDisplayMode.fromKey(prefs.getString(KEY_DISPLAY_MODE, null)),
+    libraryGroupFilter = LibraryGroupFilter.fromKey(prefs.getString(KEY_GROUP_FILTER, null)),
     hideThumbnailIndicator = prefs.getBoolean(KEY_HIDE_INDICATOR, false),
     libraryFilter = LibraryMediaFilter.fromKey(prefs.getString(KEY_FILTER, null)),
     hideFinished = prefs.getBoolean(KEY_HIDE_FINISHED, false),
@@ -116,6 +120,14 @@ class SettingsStore(context: Context) {
     excludedAnimeSites = readIds(KEY_EXCLUDED_ANIME),
     excludedMangaSites = readIds(KEY_EXCLUDED_MANGA),
     adBlockEnabled = prefs.getBoolean(KEY_ADBLOCK, true),
+    dnsProvider = prefs.getString(KEY_DNS_PROVIDER, DnsSettings.SYSTEM)
+      ?.takeIf { it.isNotBlank() } ?: DnsSettings.SYSTEM,
+    customDnsServers = prefs.getString(KEY_DNS_CUSTOM, "")
+      .orEmpty()
+      .split('\n')
+      .map { it.trim() }
+      .filter { it.isNotEmpty() }
+      .distinct(),
     backgroundSyncEnabled = bgSync,
     backgroundSyncMinutes = prefs.getInt(KEY_BG_MINUTES, 12 * 60).coerceAtLeast(60),
     notifyUpdates = bgSync,
@@ -136,17 +148,18 @@ class SettingsStore(context: Context) {
   }
 
   /** Applies [transform] and persists every field. */
-  fun update(transform: (AppSettings) -> AppSettings) {
+  fun update(sync: Boolean = false, transform: (AppSettings) -> AppSettings) {
     synchronized(this) {
       val transformed = transform(_settings.value)
       val next = transformed.copy(notifyUpdates = transformed.backgroundSyncEnabled)
-      prefs.edit()
+      val editor = prefs.edit()
         .putBoolean(KEY_GROUP, next.groupDuplicates)
         .putInt(KEY_COLUMNS, next.libraryColumns.coerceIn(2, 4))
         .putString(KEY_SORT, next.librarySort.key)
         .putBoolean(KEY_SORT_DESC, next.librarySortDescending)
         .putString(KEY_SEPARATE_MEDIA, next.libraryMediaSeparation.key)
         .putString(KEY_DISPLAY_MODE, next.libraryDisplayMode.key)
+        .putString(KEY_GROUP_FILTER, next.libraryGroupFilter.storageKey)
         .putBoolean(KEY_HIDE_INDICATOR, next.hideThumbnailIndicator)
         .putString(KEY_FILTER, next.libraryFilter.key)
         .putBoolean(KEY_HIDE_FINISHED, next.hideFinished)
@@ -154,6 +167,8 @@ class SettingsStore(context: Context) {
         .putStringSet(KEY_EXCLUDED_ANIME, next.excludedAnimeSites.map { it.toString() }.toSet())
         .putStringSet(KEY_EXCLUDED_MANGA, next.excludedMangaSites.map { it.toString() }.toSet())
         .putBoolean(KEY_ADBLOCK, next.adBlockEnabled)
+        .putString(KEY_DNS_PROVIDER, next.dnsProvider)
+        .putString(KEY_DNS_CUSTOM, next.customDnsServers.joinToString("\n"))
         .putBoolean(KEY_BG_SYNC, next.backgroundSyncEnabled)
         .putInt(KEY_BG_MINUTES, next.backgroundSyncMinutes.coerceAtLeast(60))
         .putBoolean(KEY_NOTIFY_UPDATES, next.notifyUpdates)
@@ -170,7 +185,7 @@ class SettingsStore(context: Context) {
         .putString(KEY_LAST_BACKUP_ERROR, next.lastAutoBackupError)
         .putLong(KEY_LAST_BG_AT, next.lastBackgroundSyncAt ?: 0L)
         .putString(KEY_LAST_BG_ERROR, next.lastBackgroundSyncError)
-        .apply()
+      if (sync) editor.commit() else editor.apply()
       _settings.value = next
     }
   }
@@ -193,6 +208,7 @@ class SettingsStore(context: Context) {
     private const val KEY_SORT_DESC = "library_sort_descending"
     private const val KEY_SEPARATE_MEDIA = "library_separate_media"
     private const val KEY_DISPLAY_MODE = "library_display_mode"
+    private const val KEY_GROUP_FILTER = "library_group_filter"
     private const val KEY_HIDE_INDICATOR = "library_hide_indicator"
     private const val KEY_FILTER = "library_filter"
     private const val KEY_HIDE_FINISHED = "library_hide_finished"
@@ -200,6 +216,8 @@ class SettingsStore(context: Context) {
     private const val KEY_EXCLUDED_ANIME = "library_excluded_anime"
     private const val KEY_EXCLUDED_MANGA = "library_excluded_manga"
     private const val KEY_ADBLOCK = "adblock_enabled"
+    private const val KEY_DNS_PROVIDER = "dns_provider"
+    private const val KEY_DNS_CUSTOM = "dns_custom_servers"
     private const val KEY_BG_SYNC = "background_sync_enabled"
     private const val KEY_BG_MINUTES = "background_sync_minutes"
     private const val KEY_NOTIFY_UPDATES = "notify_updates"

@@ -17,10 +17,12 @@ import com.finnuen.lemonary.data.BackupFile
 import com.finnuen.lemonary.data.BackupKeyStore
 import com.finnuen.lemonary.data.BackupManager
 import com.finnuen.lemonary.data.DataRefresh
+import com.finnuen.lemonary.data.DnsSettings
 import com.finnuen.lemonary.data.DuplicateGrouper
 import com.finnuen.lemonary.data.FeedKind
 import com.finnuen.lemonary.data.LemonaryDatabase
 import com.finnuen.lemonary.data.LibraryDisplayMode
+import com.finnuen.lemonary.data.LibraryGroupFilter
 import com.finnuen.lemonary.data.LibraryMediaFilter
 import com.finnuen.lemonary.data.LibraryMediaSeparation
 import com.finnuen.lemonary.data.LibrarySort
@@ -71,7 +73,7 @@ data class LemonaryUiState(
   val history: List<com.finnuen.lemonary.data.HistoryItem> = emptyList(),
   val syncLog: List<com.finnuen.lemonary.data.SyncLogEntry> = emptyList(),
   val libraryGroups: List<com.finnuen.lemonary.data.LibraryGroup> = emptyList(),
-  val libraryGroupItems: List<com.finnuen.lemonary.data.LibraryGroupItem> = emptyList(),
+  val libraryGroupTitles: List<com.finnuen.lemonary.data.LibraryGroupTitle> = emptyList(),
   val savedLogins: List<com.finnuen.lemonary.data.SavedLoginSummary> = emptyList(),
   val groupDuplicates: Boolean = true,
 ) {
@@ -288,7 +290,7 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
         history = snap.history,
         syncLog = snap.syncLog,
         libraryGroups = snap.libraryGroups,
-        libraryGroupItems = snap.libraryGroupItems,
+        libraryGroupTitles = snap.libraryGroupTitles,
         savedLogins = snap.savedLogins,
         groupDuplicates = groupDuplicates,
       )
@@ -400,6 +402,19 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
 
   fun setAdBlockEnabled(enabled: Boolean) {
     settingsStore.update { it.copy(adBlockEnabled = enabled) }
+  }
+
+  fun setDnsProvider(selection: String) {
+    settingsStore.update(sync = true) { it.copy(dnsProvider = selection) }
+  }
+
+  fun addCustomDns(server: String) {
+    val normalized = DnsSettings.normalizeCustom(server)
+    if (normalized.isEmpty()) return
+    settingsStore.update(sync = true) { current ->
+      if (current.customDnsServers.any { DnsSettings.sameServer(it, normalized) }) current
+      else current.copy(customDnsServers = current.customDnsServers + normalized)
+    }
   }
 
   // ----------------------------------------------------------------- sources
@@ -551,37 +566,29 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
 
   // --------------------------------------------------------- library groups
 
-  fun createLibraryGroup(name: String, entries: List<Pair<Long, String>>) {
+  fun createLibraryGroup(name: String, titleKeys: List<String>) {
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
-        val id = repo.createLibraryGroup(name)
-        if (id > 0) repo.addToLibraryGroup(id, entries)
+        repo.createLibraryGroup(name, titleKeys)
       }
       reloadNow()
       message("Group created.")
     }
   }
 
-  fun addToLibraryGroup(groupId: Long, entries: List<Pair<Long, String>>) {
+  fun moveToLibraryGroup(groupId: Long, titleKeys: List<String>) {
+    if (titleKeys.isEmpty()) return
     viewModelScope.launch {
-      withContext(Dispatchers.IO) { repo.addToLibraryGroup(groupId, entries) }
+      withContext(Dispatchers.IO) { repo.moveToLibraryGroup(groupId, titleKeys) }
       reloadNow()
-      message("Added to group.")
+      message("Moved to group.")
     }
   }
 
-  fun addToLibraryGroups(groupIds: List<Long>, entries: List<Pair<Long, String>>) {
-    if (groupIds.isEmpty() || entries.isEmpty()) return
+  fun ungroupLibraryTitles(titleKeys: List<String>) {
+    if (titleKeys.isEmpty()) return
     viewModelScope.launch {
-      withContext(Dispatchers.IO) { repo.addToLibraryGroups(groupIds, entries) }
-      reloadNow()
-      message(if (groupIds.size == 1) "Added to group." else "Added to ${groupIds.size} groups.")
-    }
-  }
-
-  fun removeFromLibraryGroup(groupId: Long, entries: List<Pair<Long, String>>) {
-    viewModelScope.launch {
-      withContext(Dispatchers.IO) { repo.removeFromLibraryGroup(groupId, entries) }
+      withContext(Dispatchers.IO) { repo.ungroupLibraryTitles(titleKeys) }
       reloadNow()
       message("Removed from group.")
     }
@@ -597,9 +604,16 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
   fun deleteLibraryGroup(id: Long) {
     viewModelScope.launch {
       withContext(Dispatchers.IO) { repo.deleteLibraryGroup(id) }
+      if (settingsStore.settings.value.libraryGroupFilter == LibraryGroupFilter.Custom(id)) {
+        settingsStore.update { it.copy(libraryGroupFilter = LibraryGroupFilter.All) }
+      }
       reloadNow()
       message("Group deleted.")
     }
+  }
+
+  fun setLibraryGroupFilter(filter: LibraryGroupFilter) {
+    settingsStore.update { it.copy(libraryGroupFilter = filter) }
   }
 
   // ------------------------------------------------------------- page bridge
