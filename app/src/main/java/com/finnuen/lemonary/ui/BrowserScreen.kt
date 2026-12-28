@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -14,7 +15,9 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -22,8 +25,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +58,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,8 +68,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -95,6 +104,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.finnuen.lemonary.data.FeedKind
 import com.finnuen.lemonary.data.Source
+import com.finnuen.lemonary.ui.theme.ErrorRed
 import com.finnuen.lemonary.ui.theme.Ink
 import com.finnuen.lemonary.ui.theme.InkCard
 import com.finnuen.lemonary.ui.theme.InkOutline
@@ -159,6 +169,7 @@ fun BrowserScreen(
   var currentUrl by remember { mutableStateOf("") }
   var progress by remember { mutableIntStateOf(0) }
   var loading by remember { mutableStateOf(false) }
+  var pageError by remember { mutableStateOf<BrowserLoadError?>(null) }
   // True once the current document has finished loading; a half-loaded page
   // is never served from the warm-page cache.
   var pageSettled by remember { mutableStateOf(false) }
@@ -296,6 +307,30 @@ fun BrowserScreen(
     onClose()
   }
 
+  /** Reloads the page, or retries the failed URL shown in the error view. */
+  fun reloadPage() {
+    val view = webView ?: return
+    val error = pageError
+    if (error != null) {
+      val target = error.url?.takeIf { it.startsWith("http") }
+        ?: currentUrl.takeIf { it.startsWith("http") }
+        ?: request?.url
+        ?: return
+      pageError = null
+      loading = true
+      pageSettled = false
+      freshNavigation = true
+      runCatching { view.loadUrl(target) }
+    } else {
+      runCatching { view.reload() }
+    }
+  }
+
+  fun openExternally(url: String) {
+    val target = url.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+  }
+
   /** Toolbar Back walks the WebView's own history, closing at the first page. */
   fun goBackOrLeave() {
     val view = webView
@@ -335,6 +370,7 @@ fun BrowserScreen(
       pickerOpen = false
       pickerButtons = emptyList()
       loading = false
+      pageError = null
       playingFrames = emptySet()
       if (fullscreenView != null) finishFullscreen(notifyPage = false)
       val cached = webView
@@ -359,6 +395,7 @@ fun BrowserScreen(
     linkError = null
     pickerOpen = false
     pickerButtons = emptyList()
+    pageError = null
     trustedHosts = setOf(hostKey(req.url))
     val reuseCachedPage = pageSettled && samePagePath(view.url, req.url)
     if (reuseCachedPage) {
@@ -392,13 +429,15 @@ fun BrowserScreen(
     if (!isOpen) return@LaunchedEffect
     while (true) {
       val view = webView ?: break
-      val url = view.url
-      if (!url.isNullOrBlank() && url != currentUrl) {
-        currentUrl = url
-        pageUrlRef.set(url)
+      if (pageError == null) {
+        val url = view.url
+        if (!url.isNullOrBlank() && url != currentUrl) {
+          currentUrl = url
+          pageUrlRef.set(url)
+        }
+        val title = view.title?.takeIf { it.isNotBlank() }
+        if (title != null && title != pageTitle) pageTitle = title
       }
-      val title = view.title?.takeIf { it.isNotBlank() }
-      if (title != null && title != pageTitle) pageTitle = title
       delay(400L)
     }
   }
@@ -421,6 +460,7 @@ fun BrowserScreen(
       progress = 0
       loading = false
       pageSettled = false
+      pageError = null
       freshNavigation = false
       playingFrames = emptySet()
       trustedHosts = emptySet()
@@ -512,7 +552,7 @@ fun BrowserScreen(
             overflow = TextOverflow.Ellipsis,
           )
         }
-        BrowserAction(Icons.Rounded.Refresh, "Reload", enabled = !barLoading) { webView?.reload() }
+        BrowserAction(Icons.Rounded.Refresh, "Reload", enabled = !barLoading) { reloadPage() }
         Box {
           BrowserAction(Icons.Rounded.MoreVert, "Browser menu") { menuOpen = true }
           DropdownMenu(
@@ -626,6 +666,7 @@ fun BrowserScreen(
       )
     }
 
+    Box(Modifier.fillMaxSize()) {
     if (webViewReady) AndroidView(
       modifier = Modifier.fillMaxSize(),
       factory = { ctx ->
@@ -721,9 +762,76 @@ fun BrowserScreen(
               return true
             }
 
+            override fun onReceivedError(
+              view: WebView?,
+              request: WebResourceRequest?,
+              error: WebResourceError?,
+            ) {
+              super.onReceivedError(view, request, error)
+              if (request?.isForMainFrame != true) return
+              val url = request.url?.toString() ?: view?.url
+              pageError = BrowserLoadError.fromWebError(
+                code = error?.errorCode ?: 0,
+                description = error?.description?.toString(),
+                url = url,
+              )
+              loading = false
+              pageSettled = false
+              if (!url.isNullOrBlank()) {
+                currentUrl = url
+                pageUrlRef.set(url)
+              }
+            }
+
+            override fun onReceivedSslError(
+              view: WebView?,
+              handler: SslErrorHandler?,
+              error: SslError?,
+            ) {
+              // Never bypass an invalid certificate; explain the failure instead.
+              handler?.cancel()
+              val url = error?.url ?: view?.url
+              pageError = BrowserLoadError(
+                kind = BrowserLoadError.Kind.CERTIFICATE,
+                detail = error?.let { "SSL error ${it.primaryError}" },
+                url = url,
+              )
+              loading = false
+              pageSettled = false
+              if (!url.isNullOrBlank()) {
+                currentUrl = url
+                pageUrlRef.set(url)
+              }
+            }
+
+            override fun onReceivedHttpError(
+              view: WebView?,
+              request: WebResourceRequest?,
+              errorResponse: WebResourceResponse?,
+            ) {
+              super.onReceivedHttpError(view, request, errorResponse)
+              if (request?.isForMainFrame != true) return
+              val code = errorResponse?.statusCode ?: return
+              if (code < 400) return
+              val url = request.url?.toString() ?: view?.url
+              pageError = BrowserLoadError(
+                kind = BrowserLoadError.Kind.HTTP,
+                detail = errorResponse.reasonPhrase?.takeIf { it.isNotBlank() },
+                statusCode = code,
+                url = url,
+              )
+              loading = false
+              pageSettled = false
+              if (!url.isNullOrBlank()) {
+                currentUrl = url
+                pageUrlRef.set(url)
+              }
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
               super.onPageStarted(view, url, favicon)
               adblockInjectedKey.set(null)
+              pageError = null
               if (!url.isNullOrBlank()) {
                 currentUrl = url
                 pageUrlRef.set(url)
@@ -756,7 +864,7 @@ fun BrowserScreen(
               val title = view?.title?.takeIf { it.isNotBlank() }
               if (title != null) pageTitle = title else if (url != null) pageTitle = UrlTools.hostLabel(url)
               loading = false
-              pageSettled = true
+              if (pageError == null) pageSettled = true
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -808,6 +916,17 @@ fun BrowserScreen(
         if (webView === view) webView = null
       },
     )
+    val error = pageError
+    if (error != null) {
+      BrowserLoadErrorView(
+        error = error,
+        onRetry = { reloadPage() },
+        onOpenBrowser = {
+          openExternally(error.url ?: currentUrl.ifBlank { barUrl })
+        },
+      )
+    }
+    }
   }
 
     // Fullscreen player layer, above the toolbar and the whole browser page.
@@ -954,3 +1073,86 @@ fun BrowserScreen(
   }
 }
 
+
+@Composable
+private fun BrowserLoadErrorView(
+  error: BrowserLoadError,
+  onRetry: () -> Unit,
+  onOpenBrowser: () -> Unit,
+) {
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(Ink)
+      .padding(horizontal = 24.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
+  ) {
+    Icon(
+      imageVector = Icons.Rounded.WarningAmber,
+      contentDescription = null,
+      tint = Lavender,
+      modifier = Modifier.size(44.dp),
+    )
+    Spacer(Modifier.height(12.dp))
+    Text(
+      text = error.title,
+      style = MaterialTheme.typography.headlineSmall,
+      color = TextMain,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(8.dp))
+    Surface(shape = RoundedCornerShape(10.dp), color = InkCard) {
+      Text(
+        text = error.typeLabel,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = Lavender,
+        fontWeight = FontWeight.SemiBold,
+      )
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(
+      text = error.message,
+      style = MaterialTheme.typography.bodyMedium,
+      color = TextMuted,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+      text = error.providerHint,
+      style = MaterialTheme.typography.bodyMedium,
+      color = ErrorRed,
+      fontWeight = FontWeight.SemiBold,
+      textAlign = TextAlign.Center,
+    )
+    error.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+      Spacer(Modifier.height(6.dp))
+      Text(
+        text = detail,
+        style = MaterialTheme.typography.labelSmall,
+        color = TextMuted,
+        textAlign = TextAlign.Center,
+      )
+    }
+    Spacer(Modifier.height(20.dp))
+    Button(
+      onClick = onRetry,
+      modifier = Modifier.fillMaxWidth().height(50.dp),
+      shape = RoundedCornerShape(14.dp),
+      colors = ButtonDefaults.buttonColors(containerColor = Lavender, contentColor = OnLavender),
+    ) {
+      Text("Retry", color = OnLavender, fontWeight = FontWeight.Bold)
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(
+      onClick = onOpenBrowser,
+      modifier = Modifier.fillMaxWidth().height(48.dp),
+      shape = RoundedCornerShape(14.dp),
+      border = BorderStroke(1.dp, InkOutline),
+      colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
+    ) {
+      Text("Open in browser", color = TextMain)
+    }
+  }
+}

@@ -191,6 +191,57 @@ internal fun hostKey(url: String): String {
   }.getOrDefault("").ifBlank { UrlTools.hostLabel(url).lowercase() }
 }
 
+internal data class BrowserLoadError(
+  val kind: Kind,
+  val detail: String? = null,
+  val statusCode: Int? = null,
+  val url: String? = null,
+) {
+  enum class Kind { NETWORK, CERTIFICATE, HTTP, OTHER }
+
+  val typeLabel: String
+    get() = when (kind) {
+      Kind.NETWORK -> "Connection error"
+      Kind.CERTIFICATE -> "Certificate error"
+      Kind.HTTP -> "HTTP error ${statusCode ?: ""}".trim()
+      Kind.OTHER -> "Page error"
+    }
+
+  val title: String get() = "Couldn't load this page"
+
+  val message: String
+    get() = when (kind) {
+      Kind.NETWORK -> "The site could not be reached. Check your internet connection."
+      Kind.CERTIFICATE ->
+        "This site's security certificate is not valid for this address, or the site has a certificate problem. " +
+          "Lemonary won't bypass an invalid certificate."
+      Kind.HTTP ->
+        "The site answered with HTTP ${statusCode ?: "error"}${if (!detail.isNullOrBlank()) " ($detail)" else ""}."
+      Kind.OTHER ->
+        "The page failed to load${if (!detail.isNullOrBlank()) ": $detail" else ""}."
+    }
+
+  val providerHint: String = "It's possible your internet provider blocked this website."
+
+  companion object {
+    fun fromWebError(code: Int, description: String?, url: String?): BrowserLoadError {
+      val kind = when (code) {
+        WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> Kind.CERTIFICATE
+        WebViewClient.ERROR_HOST_LOOKUP,
+        WebViewClient.ERROR_CONNECT,
+        WebViewClient.ERROR_TIMEOUT,
+        -> Kind.NETWORK
+        else -> Kind.OTHER
+      }
+      val detail = listOfNotNull(
+        description?.takeIf { it.isNotBlank() },
+        if (code != 0) "code $code" else null,
+      ).joinToString(" · ").takeIf { it.isNotBlank() }
+      return BrowserLoadError(kind, detail, url = url)
+    }
+  }
+}
+
 @Composable
 internal fun SetupBanner(
   source: Source,
