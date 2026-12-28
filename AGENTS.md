@@ -6,7 +6,7 @@ Guidance for anyone — human or automated — changing Lemonary. Read this befo
 
 Lemonary is a blank Android shell for manga and anime sites the user already reads and watches. A source needs only a name, main page, optional `Anime website` flag and a Library/followed-titles link added after signing in on the real site. Updates and History are built from Library chapter/episode progress changes unless the user also links a real updates or history page. The app opens the real site in a persistent in-app browser for sign-in, reading and playback; a hidden WebView pool and a WorkManager worker render linked pages so a generic JSON-first, DOM-second extractor fills the tabs. Kotlin + Jetpack Compose, one app module, no backend.
 
-Current version: **1.5** (first release line). The project lives on GitHub (`finnuen/Lemonary`) and mirrors to GitLab (`finnuen/Lemonary`). The project was renamed from Lemonate to Lemonary at 0.12 (new package `com.finnuen.lemonary`, database `lemonary.db`, prefs `lemonary_settings`, backup `lemonary-backup.json`, launcher icon from the user's JPEG; 0.13 regenerated it from `image_f596051a.jpg` with a white rounded tile and larger lemon matching Lemon MTL).
+Current version: **1.6** (first release line). The project lives on GitHub (`finnuen/Lemonary`) and mirrors to GitLab (`finnuen/Lemonary`). The project was renamed from Lemonate to Lemonary at 0.12 (new package `com.finnuen.lemonary`, database `lemonary.db`, prefs `lemonary_settings`, backup `lemonary-backup.json`, launcher icon from the user's JPEG; 0.13 regenerated it from `image_f596051a.jpg` with a white rounded tile and larger lemon matching Lemon MTL).
 
 ## Build and test
 
@@ -76,7 +76,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -KeepVersion
 | `ui/SyncLogScreen.kt` | Full-screen readable sync activity list with time, site, feed, outcome color and message. |
 | `ui/WelcomeTour.kt` | Three-page first-run tour with Skip/Next/Back/Get started. |
 | `ui/StrictPullRefresh.kt` | Custom nested-scroll pull-to-refresh: only from very top, downward drag only, 150dp threshold at 0.5 resistance, release required, upward drag cancels, haptic at threshold, disabled while syncing; not on Settings. |
-| `ui/DragSelect.kt` | Long-press slide-to-select gesture ported from Neat Gallery: generic `DragSelectState<T>` recomputes range from pre-drag snapshot, `Modifier.dragSelect` handles long-press drag/tap/scroll passthrough. Tap lookup `indexAtGrid`/`indexAtList` is strict (outside every visible item returns -1 so blank space never opens the last item); drag lookup `indexAtGridClamped`/`indexAtListClamped` (passed as `indexAtDrag`) clamps to the nearest item. List day headers map to -1. Auto-scroll near edges is in each screen via `LaunchedEffect(dragState.active)` + `dispatchRawDelta`. |
+| `ui/DragSelect.kt` | Long-press slide-to-select gesture ported from Neat Gallery: generic `DragSelectState<T>` recomputes range from pre-drag snapshot, `Modifier.dragSelect` handles long-press drag/tap/scroll passthrough. Tap lookup `indexAtGrid`/`indexAtList` is strict (outside every visible item returns -1 so blank space never opens the last item); drag lookup `indexAtGridClamped`/`indexAtListClamped` (passed as `indexAtDrag`) clamps to the nearest item. List day headers map to -1. `dragSelect` is a `@Composable` modifier extension that reads every dynamic input (`selectedIds`, `ids`, callbacks, lookups, haptics, `firstItemIndex`) through `rememberUpdatedState`, so list changes (like adding a site) never leave a stale `onTap` closure. Auto-scroll near edges is in each screen via `LaunchedEffect(dragState.active)` + `dispatchRawDelta`. |
 | `ui/FeedFilter.kt` | Shared media/site filter logic, dropdown for Updates/History and row-based `FeedFilterOptions` for Library drawer. |
 | `ui/Components.kt` | TopHeader, SyncingPill, SourceIcon/SourceAvatar, CoverImage, SearchField, EmptyState, SheetHandle, ConfirmDialog. |
 | `app/src/main/AndroidManifest.xml` | MainActivity `configChanges`; permissions INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, SYSTEM_ALERT_WINDOW; merges WorkManager `SystemForegroundService` with `foregroundServiceType="dataSync"`. |
@@ -210,6 +210,15 @@ Only `version.properties` and `build.ps1` own the number. Do not hardcode a vers
 - Blend scope confirmed: `SearchResults.blendBySource` is called only from `BrowseSearchResults`; Library uses only `LibraryOrder.sort` (no source blending). Phone Library ordering comes from the active sort/media-separation setting, not the blend.
 - Release build: `build.ps1 -Release` bumped `version.properties` to `1.5` / code `30`; signed APK `build\Lemonary_v1.5.apk` (15,297,293 bytes, SHA-256 `74079180028a646d2b64bdf65c5d3d0fcf8dec6e0748c16ca7f01564ee748aea`; V2 signer cert SHA-256 `b3e673783e6d8f07725e025f5653ac3f8036840973341cd16362209869083cf1`); installed over 1.4 on phone preserving data.
 - 1.5 is built and verified locally; not released or pushed yet.
+
+## Verification notes (1.6)
+
+- Checkpoint before 1.6 edits: `Lemonary_v1.5-checkpoint-261228-1150.zip` (5317 files, verified; previous-version builds excluded).
+- 107 JVM tests pass.
+- Browse untapable entries fixed: `Modifier.dragSelect` now uses `rememberUpdatedState` for `selectedIds`, `ids`, `onSelectionChange`, `onTap`, `haptics`, `indexAt`, `indexAtDrag` and `firstItemIndex`; a list change (adding a site, filtering, syncing) no longer leaves the `pointerInput(Unit)` coroutine holding the old `onTap`/`orderedSources`. Applies to Browse, Library, Updates and History. `StrictPullRefresh` already used `rememberUpdatedState`.
+- Phone verification: installed 1.6 over 1.5; Browse entry opened browser; filtering the list to `mir` then tapping `Miruro` opened its browser page.
+- Release build: `build.ps1 -Release` bumped `version.properties` to `1.6` / code `31`; signed APK `build\Lemonary_v1.6.apk` (15,297,293 bytes, SHA-256 `e095d65feb09911274540383971eff16e27e415d2cd875ed180757022dbba3d1`; V2 signer cert SHA-256 `b3e673783e6d8f07725e025f5653ac3f8036840973341cd16362209869083cf1`); installed over 1.5 on phone preserving data.
+- 1.6 is built and verified locally; not released or pushed yet.
 
 ## Known limits / open verification
 

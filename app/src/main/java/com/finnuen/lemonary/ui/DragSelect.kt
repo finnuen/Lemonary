@@ -4,8 +4,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -88,6 +90,7 @@ class DragSelectState<T> {
  * was already selected). A plain tap is reported through [onTap] and a normal
  * drag still scrolls.
  */
+@Composable
 fun <T> Modifier.dragSelect(
   dragState: DragSelectState<T>,
   selectedIds: () -> Set<T>,
@@ -98,60 +101,82 @@ fun <T> Modifier.dragSelect(
   indexAt: (Offset) -> Int,
   indexAtDrag: (Offset) -> Int = indexAt,
   firstItemIndex: Int = 0,
-): Modifier = pointerInput(Unit) {
-  val longPressTimeout = viewConfiguration.longPressTimeoutMillis
-  val slop = viewConfiguration.touchSlop
+): Modifier {
+  // pointerInput(Unit) keeps its coroutine across recompositions, so every
+  // dynamic input must be read through rememberUpdatedState. Otherwise a list
+  // change (for example adding a site) leaves onTap/ids capturing the old list
+  // and taps silently do nothing.
+  val currentSelectedIds by rememberUpdatedState(selectedIds)
+  val currentIds by rememberUpdatedState(ids)
+  val currentOnSelectionChange by rememberUpdatedState(onSelectionChange)
+  val currentOnTap by rememberUpdatedState(onTap)
+  val currentHaptics by rememberUpdatedState(haptics)
+  val currentIndexAt by rememberUpdatedState(indexAt)
+  val currentIndexAtDrag by rememberUpdatedState(indexAtDrag)
+  val currentFirstItemIndex by rememberUpdatedState(firstItemIndex)
 
-  awaitEachGesture {
-    val down = awaitFirstDown(requireUnconsumed = false)
-    var up: PointerInputChange? = null
-    var cancelled = false
+  return pointerInput(Unit) {
+    val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+    val slop = viewConfiguration.touchSlop
 
-    val timedOut = withTimeoutOrNull(longPressTimeout) {
-      while (true) {
-        val event = awaitPointerEvent()
-        val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-        if (!change.pressed) {
-          up = change
-          return@withTimeoutOrNull false
-        }
-        if (change.isConsumed || (change.position - down.position).getDistance() > slop) {
-          cancelled = true
-          return@withTimeoutOrNull false
-        }
-      }
-      @Suppress("UNREACHABLE_CODE")
-      false
-    } == null
+    awaitEachGesture {
+      val down = awaitFirstDown(requireUnconsumed = false)
+      var up: PointerInputChange? = null
+      var cancelled = false
 
-    if (timedOut) {
-      val index = indexAtDrag(down.position)
-      if (index >= firstItemIndex) {
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        dragState.start(index - firstItemIndex, ids(), selectedIds(), down.position, onSelectionChange)
+      val timedOut = withTimeoutOrNull(longPressTimeout) {
         while (true) {
           val event = awaitPointerEvent()
-          val change = event.changes.firstOrNull { it.id == down.id } ?: break
-          change.consume()
-          dragState.pointer = change.position
-          if (change.position != down.position) dragState.moved = true
-          if (!change.pressed) break
-          dragState.extendTo(
-            (indexAtDrag(change.position) - firstItemIndex).coerceAtLeast(0),
-            onSelectionChange,
+          val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+          if (!change.pressed) {
+            up = change
+            return@withTimeoutOrNull false
+          }
+          if (change.isConsumed || (change.position - down.position).getDistance() > slop) {
+            cancelled = true
+            return@withTimeoutOrNull false
+          }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        false
+      } == null
+
+      if (timedOut) {
+        val first = currentFirstItemIndex
+        val index = currentIndexAtDrag(down.position)
+        if (index >= first) {
+          currentHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          dragState.start(
+            index - first,
+            currentIds(),
+            currentSelectedIds(),
+            down.position,
+            currentOnSelectionChange,
           )
+          while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            change.consume()
+            dragState.pointer = change.position
+            if (change.position != down.position) dragState.moved = true
+            if (!change.pressed) break
+            dragState.extendTo(
+              (currentIndexAtDrag(change.position) - first).coerceAtLeast(0),
+              currentOnSelectionChange,
+            )
+          }
+          dragState.end()
+        } else {
+          while (true) {
+            val event = awaitPointerEvent()
+            event.changes.forEach { it.consume() }
+            if (event.changes.none { it.pressed }) break
+          }
         }
-        dragState.end()
-      } else {
-        while (true) {
-          val event = awaitPointerEvent()
-          event.changes.forEach { it.consume() }
-          if (event.changes.none { it.pressed }) break
-        }
+      } else if (up != null && !up.isConsumed && !cancelled) {
+        val index = currentIndexAt(down.position)
+        if (index >= 0) currentOnTap(index)
       }
-    } else if (up != null && !up.isConsumed && !cancelled) {
-      val index = indexAt(down.position)
-      if (index >= 0) onTap(index)
     }
   }
 }
