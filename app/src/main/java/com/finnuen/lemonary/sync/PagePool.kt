@@ -40,15 +40,17 @@ class PagePool(val maxWorkers: Int) {
    * empty pages are returned untouched.
    */
   suspend fun load(url: String, retryEnabled: Boolean): LoadResult {
-    val first = withReader { it.loadAndExtract(url) } ?: return LoadResult(null)
-    if (first != null || !retryEnabled) return LoadResult(first)
+    val first = withReader { it.loadAndExtract(url) }
+    if (first != null && first.valid) return LoadResult(first)
+    if (!retryEnabled) return LoadResult(first)
     delay(RETRY_DELAY_MS)
     val second = withReader { it.loadAndExtract(url) }
-    return if (second != null) {
-      LoadResult(second, retried = true, retrySucceeded = true)
-    } else {
-      LoadResult(null, retried = true, retrySucceeded = false)
-    }
+    val success = second != null && second.valid
+    return LoadResult(
+      extraction = if (success) second else null,
+      retried = true,
+      retrySucceeded = success,
+    )
   }
 
   suspend fun search(homeUrl: String, query: String, searchScript: String): FeedExtraction? =
@@ -61,7 +63,10 @@ class PagePool(val maxWorkers: Int) {
       if (reader == null) null else block(reader)
     } finally {
       runCatching { reader?.webView?.stopLoading() }
-      ids.send(index)
+      // A cancelled search/sync must never permanently consume a pool slot:
+      // send() is cancellable, so a cancelled coroutine can skip it and leave
+      // the pool with fewer workers until the process restarts.
+      ids.trySend(index)
     }
   }
 

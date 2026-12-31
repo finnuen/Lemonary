@@ -87,4 +87,15 @@ class HistoryProgressTest {
     assertEquals("Ch. 11 / 273", item.subtitle)
     assertEquals(200L, item.lastReadAt)
   }
+
+  @Test
+  fun progressPairsAreReadFromRawLabelsBeforeDisplayFormatting() {
+    val library = listOf(
+      lib(1, "Title", "https://example.org/title/a", "Progress: Chapter 4 / 378 (1.06%)"),
+      lib(2, "Other", "https://example.org/title/b", "Ep. 2 / 13"),
+    )
+    val merged = HistoryProgress.apply(library, emptyList())
+    assertEquals("Progress: Chapter 4 / 378 (1.06%)", merged[0].subtitle)
+    assertEquals("Ep. 2 / 13", merged[1].subtitle)
+  }
 }

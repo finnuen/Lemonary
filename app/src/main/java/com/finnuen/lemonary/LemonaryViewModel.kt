@@ -219,8 +219,8 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
     // update-check network call and the first UI frame.
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
+        AdBlocker.preload(getApplication())
         _blocklistCount.value = AdBlocker.hostCount(getApplication())
-        AdBlocker.cosmeticCss(getApplication())
       }
       if (!blocklistAutoAttempted && settingsStore.settings.value.adBlockEnabled &&
         !AdBlocker.usingDownloaded(getApplication())
@@ -271,13 +271,10 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
     val groupDuplicates = settingsStore.settings.value.groupDuplicates
     val (snap, displayed, duplicates) = withContext(Dispatchers.IO) {
       val snapshot = repo.snapshot()
-      val groups = DuplicateGrouper.group(snapshot.library, snapshot.ignoredPairs, groupDuplicates)
-      val grouped = if (groupDuplicates) {
-        groups.filter { it.isGrouped }
-      } else {
-        DuplicateGrouper.group(snapshot.library, snapshot.ignoredPairs, true).filter { it.isGrouped }
-      }
-      Triple(snapshot, groups, grouped)
+      val allGroups = DuplicateGrouper.group(snapshot.library, snapshot.ignoredPairs, true)
+      val groups = if (groupDuplicates) allGroups else snapshot.library.map { SeriesGroup("g${it.id}", listOf(it)) }
+      val duplicates = allGroups.filter { it.isGrouped }
+      Triple(snapshot, groups, duplicates)
     }
     _uiState.update {
       it.copy(
@@ -641,6 +638,8 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
     pool.attach(index, PageReader(view, extractorSource))
   }
 
+  fun syncWebViewAt(index: Int): WebView? = pool.readerAt(index)?.webView
+
   fun detachSyncWebView(index: Int, view: WebView) {
     val reader = pool.readerAt(index) ?: return
     if (reader.webView === view) pool.detach(index, reader)
@@ -652,9 +651,11 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
     autoSyncQueued = true
     viewModelScope.launch {
       while (!_uiState.value.loaded) delay(20)
-      if (_uiState.value.sources.any { it.hasAnyFeed }) {
-        enqueue(SyncRequest(sourceId = null, announce = false, auto = true))
+      val due = _uiState.value.sources.any { src ->
+        src.hasAnyFeed && src.isSetupComplete && !src.needsLogin &&
+          (src.lastSyncAt == null || System.currentTimeMillis() - src.lastSyncAt > AUTO_SYNC_AGE_MS)
       }
+      if (due) enqueue(SyncRequest(sourceId = null, announce = false, auto = true))
       maybeAutoCheckForUpdates()
     }
   }
@@ -755,8 +756,8 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   private suspend fun runSync(request: SyncRequest) {
-    val all = withContext(Dispatchers.IO) { repo.snapshot().sources }
-      .filter { it.hasAnyFeed && it.isSetupComplete }
+    val sources = withContext(Dispatchers.IO) { repo.snapshot().sources }
+    val all = sources.filter { it.hasAnyFeed && it.isSetupComplete }
     val now = System.currentTimeMillis()
     val targets = when {
       request.sourceId != null -> all.filter { it.id == request.sourceId }
@@ -767,7 +768,7 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
     }
     if (targets.isEmpty()) {
       if (!request.auto) {
-        val hasBrowserOnly = withContext(Dispatchers.IO) { repo.snapshot().sources }.any { !it.hasAnyFeed }
+        val hasBrowserOnly = sources.any { !it.hasAnyFeed }
         if (hasBrowserOnly && request.sourceId == null) message("No library links yet.")
       }
       return

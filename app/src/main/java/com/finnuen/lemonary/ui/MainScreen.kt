@@ -52,12 +52,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -90,6 +92,7 @@ import com.finnuen.lemonary.ui.theme.OnLavender
 import com.finnuen.lemonary.ui.theme.TextMain
 import com.finnuen.lemonary.ui.theme.TextMuted
 import com.finnuen.lemonary.util.AdBlocker
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
 
@@ -204,7 +207,7 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
   }
 
   val browserSource = browser?.sourceId?.let { id -> ui.sources.firstOrNull { it.id == id } }
-  val unseenUpdates = ui.updates.count { it.seenAt == null }
+  val unseenUpdates by remember(ui.updates) { derivedStateOf { ui.updates.count { it.seenAt == null } } }
   val pullRefresh: () -> Unit = { viewModel.pullRefresh() }
 
   Box(Modifier.fillMaxSize().background(Ink)) {
@@ -244,6 +247,7 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
     SyncWebViewPool(
       viewModel = viewModel,
       hookSource = hookSource,
+      paused = browser != null && !sync.isSyncing,
       modifier = Modifier.align(Alignment.TopStart),
     )
 
@@ -635,18 +639,41 @@ fun LemonaryApp(viewModel: LemonaryViewModel, initialTab: String? = null) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun SyncWebViewPool(viewModel: LemonaryViewModel, hookSource: String, modifier: Modifier = Modifier) {
+private fun SyncWebViewPool(
+  viewModel: LemonaryViewModel,
+  hookSource: String,
+  paused: Boolean,
+  modifier: Modifier = Modifier,
+) {
   // Creating three WebViews is one of the most expensive parts of cold start.
-  // Let the first frame draw first, then build the hidden pool right after it;
-  // auto-sync starts as soon as the pool attaches, so nothing else waits.
-  var poolReady by remember { mutableStateOf(false) }
+  // Let the first frame draw first, then build them one at a time on later
+  // frames so opening a site right after launch is not competing with three
+  // Chromium initializations at once. While the visible browser is open, wait
+  // before building more workers; auto-sync starts once all workers exist.
+  val pausedState = rememberUpdatedState(paused)
+  var builtCount by remember { mutableIntStateOf(0) }
   LaunchedEffect(Unit) {
     withFrameNanos { }
-    poolReady = true
+    repeat(LemonaryViewModel.SYNC_WORKERS) {
+      while (pausedState.value) delay(60L)
+      builtCount++
+      withFrameNanos { }
+      delay(120L)
+    }
+    viewModel.onSyncWebViewReady()
   }
-  if (!poolReady) return
+  // While the visible browser is open, pause hidden workers' timers and resume
+  // them after closing so Chromium is not rendering four pages at once.
+  LaunchedEffect(paused) {
+    if (builtCount <= 0) return@LaunchedEffect
+    for (index in 0 until builtCount) {
+      val web = viewModel.syncWebViewAt(index) ?: continue
+      runCatching { if (paused) web.onPause() else web.onResume() }
+    }
+  }
+  if (builtCount <= 0) return
   Box(modifier) {
-    repeat(LemonaryViewModel.SYNC_WORKERS) { index ->
+    repeat(minOf(builtCount, LemonaryViewModel.SYNC_WORKERS)) { index ->
       key(index) {
         val pageUrlRef = remember { AtomicReference<String?>(null) }
         AndroidView(
@@ -740,5 +767,4 @@ private fun SyncWebViewPool(viewModel: LemonaryViewModel, hookSource: String, mo
       }
     }
   }
-  LaunchedEffect(Unit) { viewModel.onSyncWebViewReady() }
 }

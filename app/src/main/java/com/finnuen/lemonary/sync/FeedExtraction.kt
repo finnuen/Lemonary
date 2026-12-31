@@ -17,6 +17,8 @@ data class FeedExtraction(
   val mode: String,
   val loginRequired: Boolean,
   val truncated: Boolean,
+  /** False when the extractor output could not be parsed at all. */
+  val valid: Boolean = true,
 ) {
   companion object {
     /**
@@ -27,7 +29,7 @@ data class FeedExtraction(
       val root = try {
         Json.parseToJsonElement(rawJson).jsonObject
       } catch (_: Exception) {
-        return FeedExtraction(emptyList(), "none", false, false)
+        return FeedExtraction(emptyList(), "none", false, false, valid = false)
       }
       val items = root["items"]?.jsonArray?.mapNotNull { element ->
         val o = element as? JsonObject ?: return@mapNotNull null
@@ -47,6 +49,7 @@ data class FeedExtraction(
         mode = root.str("mode").ifBlank { "none" },
         loginRequired = root["login"]?.jsonPrimitive?.booleanOrNull ?: false,
         truncated = root["truncated"]?.jsonPrimitive?.booleanOrNull ?: false,
+        valid = true,
       )
     }
 

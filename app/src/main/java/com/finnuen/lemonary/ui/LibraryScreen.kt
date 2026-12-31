@@ -239,15 +239,6 @@ fun LibraryScreen(
     LibraryMediaFilter.ANIME -> settings.excludedAnimeSites
     LibraryMediaFilter.NOVEL -> settings.excludedNovelSites
   }
-  fun entryMatches(sourceId: Long, media: MediaType): Boolean {
-    if (sourceId in excludedSites) return false
-    return when (activeFilter) {
-      LibraryMediaFilter.ALL -> true
-      LibraryMediaFilter.MANGA -> media == MediaType.MANGA
-      LibraryMediaFilter.ANIME -> media == MediaType.ANIME
-      LibraryMediaFilter.NOVEL -> media == MediaType.NOVEL
-    }
-  }
   val activeGroupFilter = settings.libraryGroupFilter
   val groupItems = state.libraryGroupItems
   val memberships = remember(groupItems) {
@@ -277,11 +268,24 @@ fun LibraryScreen(
     groupItems,
   ) {
     val q = query.trim()
+    val excluded = excludedSites
+    fun allowed(entry: com.finnuen.lemonary.data.LibraryItem): Boolean {
+      if (entry.sourceId in excluded) return false
+      return when (activeFilter) {
+        LibraryMediaFilter.ALL -> true
+        LibraryMediaFilter.MANGA -> entry.mediaType == MediaType.MANGA
+        LibraryMediaFilter.ANIME -> entry.mediaType == MediaType.ANIME
+        LibraryMediaFilter.NOVEL -> entry.mediaType == MediaType.NOVEL
+      }
+    }
     val filtered = state.groups.filter { group ->
-      val filterOk = group.entries.any { entryMatches(it.sourceId, it.mediaType) }
+      val filterOk = group.entries.any { allowed(it) }
+      if (!filterOk) return@filter false
       val queryOk = q.isEmpty() || group.entries.any { it.title.contains(q, ignoreCase = true) }
+      if (!queryOk) return@filter false
       val finishedOk = !settings.hideFinished || group.entries.any { !ChapterText.isFinished(it.subtitle) }
-      val groupOk = when (activeGroupFilter) {
+      if (!finishedOk) return@filter false
+      when (activeGroupFilter) {
         LibraryGroupFilter.All -> true
         LibraryGroupFilter.Ungrouped -> group.entries.none { (it.sourceId to it.itemKey) in memberPairs }
         is LibraryGroupFilter.Custom -> {
@@ -289,7 +293,6 @@ fun LibraryScreen(
           group.entries.any { (it.sourceId to it.itemKey) in set }
         }
       }
-      filterOk && queryOk && finishedOk && groupOk
     }
     LibraryOrder.sort(filtered, settings.librarySort, settings.librarySortDescending, settings.libraryMediaSeparation)
   }

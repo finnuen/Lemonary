@@ -173,6 +173,8 @@ fun BrowserScreen(
   // True once the current document has finished loading; a half-loaded page
   // is never served from the warm-page cache.
   var pageSettled by remember { mutableStateOf(false) }
+  // Shows a small boot hint when Chromium takes a while on a first load.
+  var loadingSlow by remember { mutableStateOf(false) }
   // True when the document-start pause script is installed in every frame.
   var pauseBridgeInstalled by remember { mutableStateOf(false) }
   // True from the moment a new request starts until its first page finishes.
@@ -353,6 +355,13 @@ fun BrowserScreen(
 
   BackHandler(enabled = isOpen) {
     if (fullscreenView != null) finishFullscreen(true) else leave()
+  }
+
+  LaunchedEffect(isOpen, barLoading) {
+    loadingSlow = false
+    if (!isOpen || !barLoading) return@LaunchedEffect
+    delay(900L)
+    loadingSlow = true
   }
 
   LaunchedEffect(request, webView) {
@@ -649,6 +658,15 @@ fun BrowserScreen(
         )
       } else {
         Spacer(Modifier.height(2.dp))
+      }
+      if (request != null && barLoading && loadingSlow && !loaded) {
+        Text(
+          text = "Starting browser…",
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+          style = MaterialTheme.typography.labelSmall,
+          color = TextMuted,
+          textAlign = TextAlign.Center,
+        )
       }
     } else {
       // Same 60dp as toolbar + progress line, so the warm WebView keeps the

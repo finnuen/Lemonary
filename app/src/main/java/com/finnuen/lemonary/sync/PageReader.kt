@@ -21,6 +21,7 @@ class PageReader(
   val webView: WebView,
   private val extractorSource: String,
   private val emptySettleMs: Long = EMPTY_SETTLE_MS,
+  private val loadingExtraMs: Long = LOADING_EXTRA_MS,
 ) {
   private class LoadAttempt {
     var started = false
@@ -136,7 +137,7 @@ class PageReader(
             return signedOutResult()
           }
           val result = FeedExtraction.parse(raw, landed)
-          lastResult = result
+          if (result.valid) lastResult = result
           if (result.loginRequired) {
             Log.i(TAG, "feed=${UrlTools.hostLabel(url)} login wall mode=${result.mode} landed=$landed")
             return result
@@ -148,18 +149,28 @@ class PageReader(
               Log.d(TAG, "feed=${UrlTools.hostLabel(url)} mode=${result.mode} items=${result.items.size} took=${now - begin}ms")
               return result
             }
-          } else {
+          } else if (result.valid) {
             candidateSince = 0L
             val ready = evaluateString(webView, READY_STATE_JS)
             if (ready == "interactive" || ready == "complete") {
               if (emptySince == 0L) emptySince = now
-              if (now - emptySince >= emptySettleMs) {
+              // A page showing a visible spinner/skeleton is still loading its
+              // client-rendered list. Give it extra time before calling it empty
+              // so a slow site is never pruned to "Library 0".
+              val loading = evaluateString(webView, LOADING_STATE_JS) == "1"
+              val settle = if (loading) emptySettleMs + loadingExtraMs else emptySettleMs
+              if (now - emptySince >= settle) {
                 Log.d(TAG, "feed=${UrlTools.hostLabel(url)} empty page mode=${result.mode} took=${now - begin}ms")
                 return result
               }
             } else {
               emptySince = 0L
             }
+          } else {
+            // Malformed extractor output: wait for the next poll instead of
+            // treating it as a settled empty page.
+            candidateSince = 0L
+            emptySince = 0L
           }
         } else {
           // No document or no extractor yet (navigation in progress): an earlier
@@ -175,10 +186,16 @@ class PageReader(
         Log.i(TAG, "feed=${UrlTools.hostLabel(url)} signed-out wall: $url -> $finalUrl")
         return signedOutResult()
       }
-      lastResult?.let {
-        Log.i(TAG, "feed=${UrlTools.hostLabel(url)} timeout fallback mode=${it.mode} items=${it.items.size}")
+      // A timeout with no extracted items is a failed read, not a settled empty
+      // page. Returning an empty result here used to let FeedSyncer prune the
+      // source's Library. Only a partial candidate with items is worth keeping.
+      val fallback = lastResult?.takeIf { it.items.isNotEmpty() }
+      if (fallback != null) {
+        Log.i(TAG, "feed=${UrlTools.hostLabel(url)} timeout fallback mode=${fallback.mode} items=${fallback.items.size}")
+      } else {
+        Log.i(TAG, "feed=${UrlTools.hostLabel(url)} timed out without entries")
       }
-      return lastResult
+      return fallback
     } finally {
       if (active === attempt) active = null
     }
@@ -325,6 +342,14 @@ class PageReader(
           val landed = webView.url ?: homeUrl
           if (RedirectGuard.isSignInRedirect(homeUrl, landed)) return null
           val result = FeedExtraction.parse(raw, landed)
+          if (!result.valid) {
+            // Malformed extractor output: wait for the next poll instead of
+            // treating it as a settled empty search result.
+            candidateSince = 0L
+            emptySince = 0L
+            delay(POLL_INTERVAL_MS)
+            continue
+          }
           if (result.loginRequired) return null
           // A URL change alone is not enough: SPA search pages often update the
           // route before the results replace the home cards. Require the
@@ -418,6 +443,7 @@ class PageReader(
     // apparently empty page several seconds so a slow list is never saved as
     // "empty" just because it rendered late.
     const val EMPTY_SETTLE_MS = 5_000L
+    const val LOADING_EXTRA_MS = 8_000L
     const val POLL_INTERVAL_MS = 180L
     const val JS_TIMEOUT_MS = 5_000L
     private const val SEARCH_READY_TIMEOUT_MS = 12_000L
@@ -429,6 +455,12 @@ class PageReader(
     private const val SEARCH_SUGGEST_WAIT_MS = 900L
     private const val SEARCH_EMPTY_SETTLE_MS = 12_000L
     private const val READY_STATE_JS = "document.readyState"
+    private const val LOADING_STATE_JS =
+      "(function(){try{if(document.readyState!=='complete')return '1';" +
+        "var els=document.querySelectorAll('[aria-busy=\"true\"],.loading,.loader,.spinner,.skeleton," +
+        "[class*=\"loading\"],[class*=\"spinner\"],[class*=\"skeleton\"]');" +
+        "for(var i=0;i<els.length&&i<20;i++){var r=els[i].getBoundingClientRect?els[i].getBoundingClientRect():null;" +
+        "if(r&&r.width>8&&r.height>8)return '1';}return '0';}catch(e){return '0';}})()"
     private const val MISSING_SENTINEL = "__LM_MISSING__"
     private const val SEARCH_MARK_HOME_JS =
       "(function(){try{var l=window.__lemonaryCaptured||[];for(var i=0;i<l.length;i++){l[i].__beforeSearch=true;}window.__lemonaryDomCache=null;}catch(e){}})();"

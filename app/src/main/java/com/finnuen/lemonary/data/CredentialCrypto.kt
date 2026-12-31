@@ -17,21 +17,30 @@ object CredentialCrypto {
   private const val KEYSTORE = "AndroidKeyStore"
   private const val ALIAS = "lemonary_login_vault"
   private const val IV_LEN = 12
+  @Volatile private var cachedKey: SecretKey? = null
 
   private fun key(): SecretKey {
-    val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-    (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
-    val spec = KeyGenParameterSpec.Builder(
-      ALIAS,
-      KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-    )
-      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-      .setKeySize(256)
-      .build()
-    generator.init(spec)
-    return generator.generateKey()
+    cachedKey?.let { return it }
+    synchronized(this) {
+      cachedKey?.let { return it }
+      val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+      val existing = store.getKey(ALIAS, null) as? SecretKey
+      val result = existing ?: run {
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+          ALIAS,
+          KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+          .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+          .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+          .setKeySize(256)
+          .build()
+        generator.init(spec)
+        generator.generateKey()
+      }
+      cachedKey = result
+      return result
+    }
   }
 
   fun encrypt(plainText: String): String? = runCatching {

@@ -20,6 +20,7 @@ class FeedExtractionTest {
     """.trimIndent()
     val result = FeedExtraction.parse(raw, "https://example.com/user/followed")
     assertEquals("json", result.mode)
+    assertTrue(result.valid)
     assertFalse(result.loginRequired)
     assertEquals(2, result.items.size)
     assertEquals("https://example.com/title/alpha", result.items[0].url)
@@ -45,6 +46,14 @@ class FeedExtractionTest {
     assertTrue(result.items.isEmpty())
     assertEquals("none", result.mode)
     assertFalse(result.loginRequired)
+    assertFalse(result.valid)
+  }
+
+  @Test
+  fun validEmptyResultIsMarkedValid() {
+    val result = FeedExtraction.parse("""{"items":[],"mode":"dom","login":false,"truncated":false}""", "https://example.com/")
+    assertTrue(result.items.isEmpty())
+    assertTrue(result.valid)
   }
 
   @Test

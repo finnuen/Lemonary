@@ -17,6 +17,29 @@ class AppRepository(private val db: LemonaryDatabase) {
 
   // ---------------------------------------------------------------- reading
 
+  private var savedLoginCache: List<SavedLoginSummary>? = null
+
+  private fun invalidateLoginCache() {
+    savedLoginCache = null
+  }
+
+  private fun savedLoginSummaries(readable: SQLiteDatabase): List<SavedLoginSummary> {
+    savedLoginCache?.let { return it }
+    val list = readable.rawQuery(
+      "SELECT source_id, username_enc, updated_at FROM source_credentials ORDER BY source_id",
+      null,
+    ).use { c ->
+      buildList {
+        while (c.moveToNext()) {
+          val username = CredentialCrypto.decrypt(c.getString(1)) ?: continue
+          add(SavedLoginSummary(sourceId = c.getLong(0), username = username, updatedAt = c.getLong(2)))
+        }
+      }
+    }
+    savedLoginCache = list
+    return list
+  }
+
   fun snapshot(): AppSnapshot {
     val readable = db.readableDatabase
     val sources = readable.rawQuery(
@@ -68,17 +91,7 @@ class AppRepository(private val db: LemonaryDatabase) {
         }
       }
     }
-    val savedLogins = readable.rawQuery(
-      "SELECT source_id, username_enc, updated_at FROM source_credentials ORDER BY source_id",
-      null,
-    ).use { c ->
-      buildList {
-        while (c.moveToNext()) {
-          val username = CredentialCrypto.decrypt(c.getString(1)) ?: continue
-          add(SavedLoginSummary(sourceId = c.getLong(0), username = username, updatedAt = c.getLong(2)))
-        }
-      }
-    }
+    val savedLogins = savedLoginSummaries(readable)
     return AppSnapshot(
       sources = sources,
       library = HistoryProgress.apply(rawLibrary, allHistory),
@@ -190,6 +203,7 @@ class AppRepository(private val db: LemonaryDatabase) {
     } finally {
       write.endTransaction()
     }
+    invalidateLoginCache()
     DataRefresh.notifyChanged()
   }
 
@@ -714,11 +728,13 @@ class AppRepository(private val db: LemonaryDatabase) {
       ),
       SQLiteDatabase.CONFLICT_REPLACE,
     )
+    invalidateLoginCache()
     DataRefresh.notifyChanged()
   }
 
   fun deleteLogin(sourceId: Long) {
     db.writableDatabase.delete("source_credentials", "source_id = ?", arrayOf(sourceId.toString()))
+    invalidateLoginCache()
     DataRefresh.notifyChanged()
   }
 
@@ -1067,6 +1083,7 @@ class AppRepository(private val db: LemonaryDatabase) {
     } finally {
       write.endTransaction()
     }
+    invalidateLoginCache()
     DataRefresh.notifyChanged()
   }
 
@@ -1369,6 +1386,7 @@ class AppRepository(private val db: LemonaryDatabase) {
     } finally {
       write.endTransaction()
     }
+    invalidateLoginCache()
     DataRefresh.notifyChanged()
   }
 

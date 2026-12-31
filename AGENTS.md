@@ -6,7 +6,7 @@ Guidance for anyone — human or automated — changing Lemonary. Read this befo
 
 Lemonary is a blank Android shell for manga, anime and novel sites the user already reads and watches. A source needs only a name, main page, category (`Manga`, `Anime` or `Novel`), and a Library/followed-titles link added after signing in on the real site. Updates and History are built from Library chapter/episode progress changes unless the user also links a real updates or history page. The app opens the real site in a persistent in-app browser for sign-in, reading and playback; a hidden WebView pool and a WorkManager worker render linked pages so a generic JSON-first, DOM-second extractor fills the tabs. Kotlin + Jetpack Compose, one app module, no backend.
 
-Current version: **1.21** (first release line). The project lives on GitHub (`finnuen/Lemonary`) and mirrors to GitLab (`finnuen/Lemonary`). The project was renamed from Lemonate to Lemonary at 0.12 (new package `com.finnuen.lemonary`, database `lemonary.db`, prefs `lemonary_settings`, backup `lemonary-backup.json`, launcher icon from the user's JPEG; 0.13 regenerated it from `image_f596051a.jpg` with a white rounded tile and larger lemon matching Lemon MTL).
+Current version: **1.22** (first release line). The project lives on GitHub (`finnuen/Lemonary`) and mirrors to GitLab (`finnuen/Lemonary`). The project was renamed from Lemonate to Lemonary at 0.12 (new package `com.finnuen.lemonary`, database `lemonary.db`, prefs `lemonary_settings`, backup `lemonary-backup.json`, launcher icon from the user's JPEG; 0.13 regenerated it from `image_f596051a.jpg` with a white rounded tile and larger lemon matching Lemon MTL).
 
 ## Build and test
 
@@ -19,7 +19,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -KeepVersion
 - Without `-KeepVersion` it bumps the second digit (`0.11` → `0.12`); `-Version 0.12` sets it explicitly. The version lives only in `version.properties`, read by `app/build.gradle.kts` and `build.ps1`.
 - PowerShell variable names are case-insensitive. Keep the script's `$currentVersion`/`$targetVersion` locals; do not rename them to `$version`.
 - Gradle wrapper 9.9.2; AGP 9.1.1; Kotlin 2.2.10; compileSdk 37; targetSdk 36; minSdk 26. `local.properties` points at the Android SDK and is gitignored. WorkManager `2.10.1`, OkHttp `4.12.0` and the Kotlin serialization plugin are pinned in `gradle/libs.versions.toml`.
-- Direct checks: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`. Tests live in `app\src\test\...`; reports in `app\build\reports\tests\testDebugUnitTest\index.html`. Currently **134 JVM tests** and **5 instrumentation tests** in `app\src\androidTest\...` (`:app:connectedDebugAndroidTest`; note Gradle uninstalls the app after connected tests, so run them before final install or restore from backup afterward).
+- Direct checks: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`. Tests live in `app\src\test\...`; reports in `app\build\reports\tests\testDebugUnitTest\index.html`. Currently **136 JVM tests** and **5 instrumentation tests** in `app\src\androidTest\...` (`:app:connectedDebugAndroidTest`; note Gradle uninstalls the app after connected tests, so run them before final install or restore from backup afterward).
 - Signed release build: `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Release -KeepVersion`; requires gitignored `keystore.properties` (copy `keystore.properties.example`) pointing at the release keystore outside the repo. The script runs tests, `:app:assembleRelease`, copies to `build\Lemonary_v<version>.apk` and verifies with `apksigner verify --print-certs`. Debug builds and `-KeepVersion` do not need the keystore file.
 - Package `com.finnuen.lemonary`; debug builds enable WebView remote debugging (`WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)`), which is how extraction, browser behavior, viewport units, playback flags and background sync are checked on the phone via Chrome DevTools Protocol.
 
@@ -365,6 +365,16 @@ Only `version.properties` and `build.ps1` own the number. Do not hardcode a vers
 - Phone verification: installed 1.21 over 1.20 preserving data; Library Display sheet shows `Standard`, `Compact`, `Thumbnail only`, `List view`, with `Running text for long title` and `Title only` beneath.
 - Release build: `build.ps1 -Release` bumped `version.properties` to `1.21` / code `46`; signed APK `build\Lemonary_v1.21.apk` (15,380,800 bytes, SHA-256 `638aafb1bd3d276a2247c389f7fa9b51d85e81bdfb337d65c30d3d39948ff637`; V2 signer cert SHA-256 `b3e673783e6d8f07725e025f5653ac3f8036840973341cd16362209869083cf1`); old v1.20 APK recycled.
 - 1.21 is built and verified locally; not released or pushed yet.
+
+## Verification notes (1.22)
+
+- Checkpoint before 1.22 edits: `Lemonary_v1.21-checkpoint-270101-0220.zip` (6722 files, verified; previous-version builds excluded).
+- Detector/sync robustness: `FeedExtraction.valid` distinguishes malformed extractor output from a valid empty page; `PageReader` ignores invalid JSON polls, treats spinner/skeleton pages as still loading (`LOADING_EXTRA_MS` 8s) and returns null on a timeout with no items (no accidental Library prune); `FeedSyncer` and `PagePool.load` retry invalid results; `PagePool.withReader` uses `trySend` so cancelled coroutines cannot consume a pool slot.
+- Performance: `AdBlocker` loads rules on a background executor instead of blocking WebView request threads; `AppRepository` caches decrypted saved-login summaries and `CredentialCrypto` caches the Keystore key; `DuplicateGrouper` runs once per reload; `DnsResolver` queries IPv4 first and falls back to IPv6; `LocalBrowserProxy` runs one tunnel direction on the handler thread; hidden sync WebViews build one per frame and pause timers while the visible browser is open and no sync is running; `LibraryScreen` short-circuits filters; `MainScreen` derives unseen count; `BrowserScreen` shows `Starting browser…` after 900 ms.
+- 136 JVM tests pass (added `FeedExtractionTest` valid/invalid cases and `HistoryProgressTest` raw-label case).
+- Phone verification: installed 1.22 over 1.21 preserving data; Library opened with 29 entries; tapping `The Holy Grail of Eris` opened the warm browser and loaded its site; Back returned to Library; Display sheet still opens with `Filter`, `Sort`, `Display`.
+- Release build: `build.ps1 -Release` bumped `version.properties` to `1.22` / code `47`; signed APK `build\Lemonary_v1.22.apk` (15,380,800 bytes, SHA-256 `e21af124446c4c030d020661c76cec8c13098318278d65c64b88f48f0a90d0ea`; V2 signer cert SHA-256 `b3e673783e6d8f07725e025f5653ac3f8036840973341cd16362209869083cf1`); old v1.21 APK recycled.
+- 1.22 is built and verified locally; not released or pushed yet.
 
 ## Known limits / open verification
 

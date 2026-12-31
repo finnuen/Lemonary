@@ -9,7 +9,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
 /**
@@ -133,7 +132,6 @@ class LocalBrowserProxy(private val resolver: DnsResolver) : Closeable {
   ) {
     val upstreamIn = BufferedInputStream(upstream.getInputStream())
     val upstreamOut = upstream.getOutputStream()
-    val done = CountDownLatch(2)
     fun copy(source: InputStream, sink: OutputStream) {
       try {
         val buffer = ByteArray(16 * 1024)
@@ -147,12 +145,13 @@ class LocalBrowserProxy(private val resolver: DnsResolver) : Closeable {
       } finally {
         runCatching { upstream.close() }
         runCatching { client.close() }
-        done.countDown()
       }
     }
-    pool.execute { copy(clientIn, upstreamOut) }
+    // Run one direction on the existing handler thread and only the other on
+    // the pool: a page opening dozens of connections no longer costs three
+    // threads per tunnel and stops the cached pool from ballooning.
     pool.execute { copy(upstreamIn, clientOut) }
-    done.await()
+    copy(clientIn, upstreamOut)
   }
 
   private fun connectUpstream(host: String, port: Int): Socket? {

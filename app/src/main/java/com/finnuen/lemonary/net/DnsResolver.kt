@@ -49,11 +49,18 @@ class DnsResolver(selection: String) {
     }
     val found = LinkedHashSet<InetAddress>()
     var ttl = Int.MAX_VALUE
-    for (type in listOf(DnsWire.TYPE_A, DnsWire.TYPE_AAAA)) {
-      val answer = queryType(clean, type) ?: continue
-      if (answer.addresses.isNotEmpty()) {
-        found += answer.addresses
-        if (answer.ttl in 0 until ttl) ttl = answer.ttl
+    // Prefer IPv4: one DNS round-trip is enough for most sites, and AAAA is
+    // queried only when no IPv4 address came back. This halves the latency of
+    // opening a new site through DoH.
+    val a = queryType(clean, DnsWire.TYPE_A)
+    if (a != null && a.addresses.isNotEmpty()) {
+      found += a.addresses
+      if (a.ttl in 0 until ttl) ttl = a.ttl
+    } else {
+      val aaaa = queryType(clean, DnsWire.TYPE_AAAA)
+      if (aaaa != null && aaaa.addresses.isNotEmpty()) {
+        found += aaaa.addresses
+        if (aaaa.ttl in 0 until ttl) ttl = aaaa.ttl
       }
     }
     if (found.isEmpty()) {

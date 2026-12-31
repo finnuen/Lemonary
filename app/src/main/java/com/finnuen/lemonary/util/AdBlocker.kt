@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Ad/tracker blocking for WebView subresources and page cosmetics.
@@ -73,6 +74,10 @@ object AdBlocker {
   }
 
   @Volatile private var loaded: Loaded? = null
+  @Volatile private var asyncLoadQueued = false
+  private val loadExecutor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "lemonary-adblock-load").apply { isDaemon = true }
+  }
   @Volatile private var cosmeticCssCache: String? = null
   @Volatile private var enabled: Boolean = true
   @Volatile private var generation: Long = 0L
@@ -249,6 +254,25 @@ object AdBlocker {
     cosmeticCss(context)
   }
 
+  /**
+   * Starts loading rules without making a WebView request thread wait for the
+   * large host list and index build. Requests pass through until loading ends.
+   */
+  private fun startBackgroundLoad(context: Context) {
+    if (asyncLoadQueued || loaded != null) return
+    synchronized(this) {
+      if (asyncLoadQueued || loaded != null) return
+      asyncLoadQueued = true
+    }
+    loadExecutor.execute {
+      try {
+        ensureLoaded(context.applicationContext)
+      } finally {
+        asyncLoadQueued = false
+      }
+    }
+  }
+
   fun hostCount(context: Context): Int {
     ensureLoaded(context)
     return loaded?.hosts?.size ?: 0
@@ -319,8 +343,11 @@ object AdBlocker {
     if (request.isForMainFrame) return null
     val scheme = url.scheme?.lowercase(Locale.ROOT)
     if (scheme != "http" && scheme != "https") return null
-    ensureLoaded(context)
-    val current = loaded ?: return null
+    val current = loaded
+    if (current == null) {
+      startBackgroundLoad(context)
+      return null
+    }
     val headers = runCatching { request.requestHeaders }.getOrNull()
     val type = inferType(url.toString(), headers)
     val pageHost = pageHostOf(pageUrl)
@@ -341,8 +368,11 @@ object AdBlocker {
    */
   fun cosmeticJs(context: Context, pageUrl: String?): String {
     if (!enabled) return ""
-    ensureLoaded(context)
-    val current = loaded ?: return ""
+    val current = loaded
+    if (current == null) {
+      startBackgroundLoad(context)
+      return ""
+    }
     val host = pageHostOf(pageUrl)
     val cacheKey = host ?: ""
     synchronized(cosmeticJsCache) { cosmeticJsCache[cacheKey] }?.let { return it }

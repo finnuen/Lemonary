@@ -60,7 +60,7 @@ class FeedSyncer(
 
     for ((kind, load) in outcomes) {
       val result = load.extraction
-      if (result == null) {
+      if (result == null || !result.valid) {
         warnings += "${kind.label}: couldn't read the page"
         val message = if (load.retried) "couldn't read the page (retried once)" else "couldn't read the page"
         log(source, kind, "error", message, now)
