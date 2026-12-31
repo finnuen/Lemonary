@@ -120,6 +120,30 @@ import com.finnuen.lemonary.util.LibraryBadge
 import com.finnuen.lemonary.util.LibraryOrder
 import kotlinx.coroutines.delay
 
+@Composable
+private fun DisplayCheckRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(10.dp))
+      .clickable(onClick = onToggle)
+      .padding(horizontal = 4.dp, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Checkbox(
+      checked = checked,
+      onCheckedChange = null,
+      colors = CheckboxDefaults.colors(
+        checkedColor = Lavender,
+        checkmarkColor = OnLavender,
+        uncheckedColor = TextMuted,
+      ),
+    )
+    Spacer(Modifier.width(8.dp))
+    Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMain)
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
@@ -140,6 +164,8 @@ fun LibraryScreen(
   onSetMediaSeparation: (LibraryMediaSeparation) -> Unit,
   onSetDisplayMode: (LibraryDisplayMode) -> Unit,
   onSetHideIndicator: (Boolean) -> Unit,
+  onSetDetailedRunningTitle: (Boolean) -> Unit,
+  onSetDetailedTitleOnly: (Boolean) -> Unit,
   onSetFilter: (LibraryMediaFilter) -> Unit,
   onToggleExcludedSite: (LibraryMediaFilter, Long) -> Unit,
   onSetHideFinished: (Boolean) -> Unit,
@@ -423,6 +449,8 @@ fun LibraryScreen(
                       group = group,
                       selected = group.key in selectedCards,
                       selectMode = selectMode,
+                      runningTitle = settings.detailedRunningTitle,
+                      titleOnly = settings.detailedTitleOnly,
                     )
                     if (index < visible.lastIndex) {
                       Box(
@@ -919,28 +947,25 @@ fun LibraryScreen(
                 }
               }
             }
-            if (settings.libraryDisplayMode != LibraryDisplayMode.DETAILED) {
+            if (settings.libraryDisplayMode == LibraryDisplayMode.DETAILED) {
               Spacer(Modifier.height(12.dp))
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(10.dp))
-                  .clickable { onSetHideIndicator(!settings.hideThumbnailIndicator) }
-                  .padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Checkbox(
-                  checked = settings.hideThumbnailIndicator,
-                  onCheckedChange = null,
-                  colors = CheckboxDefaults.colors(
-                    checkedColor = Lavender,
-                    checkmarkColor = OnLavender,
-                    uncheckedColor = TextMuted,
-                  ),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Remove indicator from thumbnail", style = MaterialTheme.typography.bodyMedium, color = TextMain)
-              }
+              DisplayCheckRow(
+                label = "Running text for long title",
+                checked = settings.detailedRunningTitle,
+                onToggle = { onSetDetailedRunningTitle(!settings.detailedRunningTitle) },
+              )
+              DisplayCheckRow(
+                label = "Title only",
+                checked = settings.detailedTitleOnly,
+                onToggle = { onSetDetailedTitleOnly(!settings.detailedTitleOnly) },
+              )
+            } else {
+              Spacer(Modifier.height(12.dp))
+              DisplayCheckRow(
+                label = "Remove indicator from thumbnail",
+                checked = settings.hideThumbnailIndicator,
+                onToggle = { onSetHideIndicator(!settings.hideThumbnailIndicator) },
+              )
               Spacer(Modifier.height(12.dp))
               Text("GRID SIZE", style = MaterialTheme.typography.labelSmall, color = TextMuted, fontWeight = FontWeight.SemiBold)
               Spacer(Modifier.height(8.dp))

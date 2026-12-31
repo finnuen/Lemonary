@@ -363,6 +363,14 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
     settingsStore.update { it.copy(hideThumbnailIndicator = hide) }
   }
 
+  fun setDetailedRunningTitle(enabled: Boolean) {
+    settingsStore.update { it.copy(detailedRunningTitle = enabled) }
+  }
+
+  fun setDetailedTitleOnly(enabled: Boolean) {
+    settingsStore.update { it.copy(detailedTitleOnly = enabled) }
+  }
+
   fun setLibraryFilter(filter: LibraryMediaFilter) {
     settingsStore.update { it.copy(libraryFilter = filter) }
   }

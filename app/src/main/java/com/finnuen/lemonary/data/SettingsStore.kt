@@ -60,6 +60,8 @@ data class AppSettings(
   val libraryDisplayMode: LibraryDisplayMode = LibraryDisplayMode.STANDARD,
   val libraryGroupFilter: LibraryGroupFilter = LibraryGroupFilter.All,
   val hideThumbnailIndicator: Boolean = false,
+  val detailedRunningTitle: Boolean = true,
+  val detailedTitleOnly: Boolean = false,
   val libraryFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
   val hideFinished: Boolean = false,
   val excludedAllSites: Set<Long> = emptySet(),
@@ -117,6 +119,8 @@ class SettingsStore(context: Context) {
     libraryDisplayMode = LibraryDisplayMode.fromKey(prefs.getString(KEY_DISPLAY_MODE, null)),
     libraryGroupFilter = LibraryGroupFilter.fromKey(prefs.getString(KEY_GROUP_FILTER, null)),
     hideThumbnailIndicator = prefs.getBoolean(KEY_HIDE_INDICATOR, false),
+    detailedRunningTitle = prefs.getBoolean(KEY_DETAILED_RUNNING, true),
+    detailedTitleOnly = prefs.getBoolean(KEY_DETAILED_TITLE_ONLY, false),
     libraryFilter = LibraryMediaFilter.fromKey(prefs.getString(KEY_FILTER, null)),
     hideFinished = prefs.getBoolean(KEY_HIDE_FINISHED, false),
     excludedAllSites = readIds(KEY_EXCLUDED_ALL),
@@ -165,6 +169,8 @@ class SettingsStore(context: Context) {
         .putString(KEY_DISPLAY_MODE, next.libraryDisplayMode.key)
         .putString(KEY_GROUP_FILTER, next.libraryGroupFilter.storageKey)
         .putBoolean(KEY_HIDE_INDICATOR, next.hideThumbnailIndicator)
+        .putBoolean(KEY_DETAILED_RUNNING, next.detailedRunningTitle)
+        .putBoolean(KEY_DETAILED_TITLE_ONLY, next.detailedTitleOnly)
         .putString(KEY_FILTER, next.libraryFilter.key)
         .putBoolean(KEY_HIDE_FINISHED, next.hideFinished)
         .putStringSet(KEY_EXCLUDED_ALL, next.excludedAllSites.map { it.toString() }.toSet())
@@ -215,6 +221,8 @@ class SettingsStore(context: Context) {
     private const val KEY_DISPLAY_MODE = "library_display_mode"
     private const val KEY_GROUP_FILTER = "library_group_filter"
     private const val KEY_HIDE_INDICATOR = "library_hide_indicator"
+    private const val KEY_DETAILED_RUNNING = "library_detailed_running_title"
+    private const val KEY_DETAILED_TITLE_ONLY = "library_detailed_title_only"
     private const val KEY_FILTER = "library_filter"
     private const val KEY_HIDE_FINISHED = "library_hide_finished"
     private const val KEY_EXCLUDED_ALL = "library_excluded_all"

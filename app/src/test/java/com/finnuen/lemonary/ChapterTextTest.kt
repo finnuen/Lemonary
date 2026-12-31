@@ -11,8 +11,8 @@ import org.junit.Test
 class ChapterTextTest {
   @Test
   fun expandsChapterAbbreviationsOnlyInChapterLabels() {
-    assertEquals("Chapter 1 / 176", ChapterText.expandLabels("Ch.1 / 176"))
-    assertEquals("Chapter 1 / 176", ChapterText.expandLabels("Ch. 1 / 176"))
+    assertEquals("Chapter 1/176", ChapterText.expandLabels("Ch.1 / 176"))
+    assertEquals("Chapter 1/176", ChapterText.expandLabels("Ch. 1 / 176"))
     assertEquals("Vol. 4 Chapter 40", ChapterText.expandLabels("Vol. 4 Ch. 40"))
     assertEquals("Chapter 59: Detective Cat", ChapterText.expandLabels("Ch. 59: Detective Cat"))
     assertEquals("Chapter 12", ChapterText.expandLabels("Chapter 12"))
@@ -22,14 +22,14 @@ class ChapterTextTest {
 
   @Test
   fun animeSiteUsesEpisodeAndMangaSiteUsesChapter() {
-    assertEquals("Episode 5 / 12", ChapterText.formatProgress("Ep. 5 / 12", isAnime = true))
-    assertEquals("Episode 1 / 176", ChapterText.formatProgress("Ch.1 / 176", isAnime = true))
+    assertEquals("Episode 5/12", ChapterText.formatProgress("Ep. 5 / 12", isAnime = true))
+    assertEquals("Episode 1/176", ChapterText.formatProgress("Ch.1 / 176", isAnime = true))
     assertEquals("Episode 1/10", ChapterText.formatProgress("EP 1/10", isAnime = true))
-    assertEquals("Episode 5 / 12", ChapterText.formatProgress("Chapter 5 / 12", isAnime = true))
+    assertEquals("Episode 5/12", ChapterText.formatProgress("Chapter 5 / 12", isAnime = true))
     assertEquals("Vol. 4 Episode 40", ChapterText.formatProgress("Vol. 4 Ch. 40", isAnime = true))
-    assertEquals("Chapter 5 / 12", ChapterText.formatProgress("Ep. 5 / 12", isAnime = false))
-    assertEquals("Chapter 5 / 12", ChapterText.formatProgress("Episode 5 / 12", isAnime = false))
-    assertEquals("Chapter 5 / 12", ChapterText.formatProgress("Eps. 5 / 12", isAnime = false))
+    assertEquals("Chapter 5/12", ChapterText.formatProgress("Ep. 5 / 12", isAnime = false))
+    assertEquals("Chapter 5/12", ChapterText.formatProgress("Episode 5 / 12", isAnime = false))
+    assertEquals("Chapter 5/12", ChapterText.formatProgress("Eps. 5 / 12", isAnime = false))
   }
 
   @Test
@@ -64,8 +64,8 @@ class ChapterTextTest {
 
   @Test
   fun formatProgressHandlesBarePairs() {
-    assertEquals("Chapter 12 / 176", ChapterText.formatProgress("12 / 176", isAnime = false))
-    assertEquals("Episode 12 / 176", ChapterText.formatProgress("12/176", isAnime = true))
+    assertEquals("Chapter 12/176", ChapterText.formatProgress("12 / 176", isAnime = false))
+    assertEquals("Episode 12/176", ChapterText.formatProgress("12/176", isAnime = true))
     assertEquals("Rating 8/10", ChapterText.formatProgress("Rating 8/10", isAnime = false))
   }
 
@@ -112,20 +112,30 @@ class ChapterTextTest {
     assertEquals(18.1, ChapterText.progressCurrent("Last chapter: 18.1"))
     assertEquals(5.0, ChapterText.progressCurrent("Latest chapter: 5 / 12"))
     assertEquals("Chapter 18.1", ChapterText.formatProgress("Last chapter: 18.1", isAnime = false))
-    assertEquals("Chapter 5 / 12", ChapterText.formatProgress("Latest chapter: 5 / 12", isAnime = false))
+    assertEquals("Chapter 5/12", ChapterText.formatProgress("Latest chapter: 5 / 12", isAnime = false))
     assertNull(ChapterText.remaining("Last chapter: 18.1"))
     assertEquals(7, ChapterText.remaining("Latest chapter: 5 / 12"))
   }
 
   @Test
   fun leadingProgressWordIsRemovedFromDisplayedLabels() {
-    assertEquals("Chapter 4 / 372", ChapterText.formatProgress("Progress: Chapter 4 / 372", isAnime = false))
-    assertEquals("Episode 4 / 372", ChapterText.formatProgress("Progress: Chapter 4 / 372", isAnime = true))
-    assertEquals("Chapter 12 / 176", ChapterText.formatProgress("Reading progress: 12 of 176", isAnime = false))
+    assertEquals("Chapter 4/372", ChapterText.formatProgress("Progress: Chapter 4 / 372", isAnime = false))
+    assertEquals("Episode 4/372", ChapterText.formatProgress("Progress: Chapter 4 / 372", isAnime = true))
+    assertEquals("Chapter 12/176", ChapterText.formatProgress("Reading progress: 12 of 176", isAnime = false))
     assertEquals("Chapter 18.1", ChapterText.formatProgress("Progress: Last chapter: 18.1", isAnime = false))
     assertEquals("N/A (Didn't you read?)", ChapterText.formatProgress("Progress: N/A (Didn't you read?)", isAnime = false))
     assertEquals(368, ChapterText.remainingIncludingZero("Progress: Chapter 4 / 372"))
     assertEquals(368, ChapterText.remainingIncludingZero(ChapterText.formatProgress("Progress: Chapter 4 / 372", false)))
+  }
+
+  @Test
+  fun completePairsUseAppLabelAndDropSiteExtras() {
+    assertEquals("Chapter 4/378", ChapterText.formatProgress("Progress: Chapter 4 / 378 (1.06%)", isAnime = false))
+    assertEquals("Episode 4/378", ChapterText.formatProgress("Progress: Chapter 4 / 378 (1.06%)", isAnime = true))
+    assertEquals("Chapter 2/13", ChapterText.formatProgress("Ch. 2/13", isAnime = false))
+    assertEquals("Episode 2/13", ChapterText.formatProgress("EP 2 of 13", isAnime = true))
+    assertEquals("Chapter 4.5/18", ChapterText.formatProgress("4.5 / 18", isAnime = false))
+    assertEquals("Rating 8/10", ChapterText.formatProgress("Rating 8/10", isAnime = false))
   }
 
   @Test

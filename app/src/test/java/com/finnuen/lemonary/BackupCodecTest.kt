@@ -63,6 +63,21 @@ class BackupCodecTest {
   }
 
   @Test
+  fun roundTripsDetailedDisplayOptions() {
+    val file = BackupFile(
+      settings = BackupSettings(
+        libraryDisplayMode = "detailed",
+        detailedRunningTitle = false,
+        detailedTitleOnly = true,
+      ),
+    )
+    val decoded = BackupCodec.decode(BackupCodec.encode(file))
+    assertEquals("detailed", decoded?.settings?.libraryDisplayMode)
+    assertEquals(false, decoded?.settings?.detailedRunningTitle)
+    assertEquals(true, decoded?.settings?.detailedTitleOnly)
+  }
+
+  @Test
   fun roundTripsLibraryGroups() {
     val file = BackupFile(
       libraryGroups = listOf(BackupLibraryGroup(id = 3, name = "Favorites", createdAt = 99)),

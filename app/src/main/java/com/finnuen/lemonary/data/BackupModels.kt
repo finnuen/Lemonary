@@ -51,6 +51,8 @@ data class BackupSettings(
   val libraryMediaSeparation: String = LibraryMediaSeparation.OFF.key,
   val libraryDisplayMode: String = LibraryDisplayMode.STANDARD.key,
   val hideThumbnailIndicator: Boolean = false,
+  val detailedRunningTitle: Boolean = true,
+  val detailedTitleOnly: Boolean = false,
   val libraryFilter: String = LibraryMediaFilter.ALL.key,
   val hideFinished: Boolean = false,
   val excludedAllSites: List<Long> = emptyList(),

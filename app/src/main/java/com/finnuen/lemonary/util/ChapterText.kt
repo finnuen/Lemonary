@@ -45,27 +45,20 @@ object ChapterText {
     return Pair(current, total)
   }
 
-  /** Rewrites chapter/episode labels for the source's media type. */
+  /**
+   * Rewrites chapter/episode labels for the source's media type. A complete
+   * current/total pair becomes the app's own compact label ("Chapter 4/378",
+   * "Episode 4/378") with no extra site text or percentage. Labels without a
+   * complete pair keep their existing single/abbreviation formatting.
+   */
   fun formatProgress(text: String, isAnime: Boolean): String {
     if (text.isBlank()) return text
     val cleaned = progressWordPrefix.replaceFirst(text, "").trim()
     if (cleaned.isBlank()) return cleaned
     val word = if (isAnime) "Episode" else "Chapter"
-    val labeled = labeledProgress.find(cleaned)
-    if (labeled != null) {
-      val replaced = labelPrefix.replaceFirst(labeled.value, "$word ")
-      return cleaned.replaceRange(labeled.range, replaced)
-    }
-    if (!ratingHint.containsMatchIn(cleaned)) {
-      val bare = bareProgress.find(cleaned)
-      if (bare != null) {
-        val current = bare.groupValues[1].toDoubleOrNull()
-        val total = bare.groupValues[2].toDoubleOrNull()
-        if (current != null && total != null && total > 0.0 && current <= total) {
-          val replacement = "$word ${bare.groupValues[1]} / ${bare.groupValues[2]}"
-          return cleaned.replaceRange(bare.range, replacement)
-        }
-      }
+    val complete = pair(cleaned)
+    if (complete != null) {
+      return "$word ${formatNumber(complete.current)}/${formatNumber(complete.total)}"
     }
     val single = singleProgress.find(cleaned)
     if (single != null) {

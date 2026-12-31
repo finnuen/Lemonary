@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.finnuen.lemonary.data.SeriesGroup
@@ -32,6 +33,8 @@ fun LibraryDetailedRow(
   group: SeriesGroup,
   selected: Boolean,
   selectMode: Boolean,
+  runningTitle: Boolean,
+  titleOnly: Boolean,
 ) {
   val entry = group.primary
   val fraction = ChapterText.progressFraction(entry.subtitle)
@@ -53,52 +56,69 @@ fun LibraryDetailedRow(
     modifier = rowModifier,
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    SourceIcon(
-      name = entry.sourceName,
-      iconUrl = entry.sourceIconUrl.ifBlank { null },
-      size = 18.dp,
-    )
-    Spacer(Modifier.width(7.dp))
-    MediaTypeGlyph(
-      media = entry.mediaType,
-      size = 18.dp,
-      tint = Lavender,
-    )
-    Spacer(Modifier.width(10.dp))
-    if (remaining != null) {
-      Text(
-        text = remaining.toString(),
-        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-        color = TextMain,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
+    if (!titleOnly) {
+      SourceIcon(
+        name = entry.sourceName,
+        iconUrl = entry.sourceIconUrl.ifBlank { null },
+        size = 18.dp,
+      )
+      Spacer(Modifier.width(7.dp))
+      MediaTypeGlyph(
+        media = entry.mediaType,
+        size = 18.dp,
+        tint = Lavender,
       )
       Spacer(Modifier.width(10.dp))
+      if (remaining != null) {
+        Text(
+          text = remaining.toString(),
+          style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+          color = TextMain,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+        )
+        Spacer(Modifier.width(10.dp))
+      }
     }
-    RunningText(
-      text = entry.title,
-      modifier = Modifier.weight(1f),
-      style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-      color = TextMain,
-      fontWeight = FontWeight.Medium,
-      initialDelayMillis = 900,
-      repeatDelayMillis = 1200,
-    )
-    Spacer(Modifier.width(10.dp))
-    if (fraction != null) {
-      Text(
-        text = fraction,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-        color = TextMuted,
-        maxLines = 1,
+    val titleStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp)
+    if (runningTitle) {
+      RunningText(
+        text = entry.title,
+        modifier = Modifier.weight(1f),
+        style = titleStyle,
+        color = TextMain,
+        fontWeight = FontWeight.Medium,
+        initialDelayMillis = 900,
+        repeatDelayMillis = 1200,
       )
     } else {
       Text(
-        text = "No tracker",
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-        color = TextMuted,
+        text = entry.title,
+        modifier = Modifier.weight(1f),
+        style = titleStyle,
+        color = TextMain,
+        fontWeight = FontWeight.Medium,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
+    }
+    if (!titleOnly) {
+      Spacer(Modifier.width(10.dp))
+      if (fraction != null) {
+        Text(
+          text = fraction,
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+          color = TextMuted,
+          maxLines = 1,
+        )
+      } else {
+        Text(
+          text = "No tracker",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+          color = TextMuted,
+          maxLines = 1,
+        )
+      }
     }
   }
 }
