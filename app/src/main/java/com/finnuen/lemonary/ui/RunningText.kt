@@ -1,5 +1,6 @@
 package com.finnuen.lemonary.ui
 
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ fun RunningText(
       iterations = Int.MAX_VALUE,
       initialDelayMillis = initialDelayMillis,
       repeatDelayMillis = repeatDelayMillis,
+      spacing = MarqueeSpacing(4.dp),
       velocity = velocity,
     ),
     style = style,
