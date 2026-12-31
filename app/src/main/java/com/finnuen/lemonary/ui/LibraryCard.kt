@@ -35,13 +35,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -88,7 +85,6 @@ import com.finnuen.lemonary.data.FeedKind
 import com.finnuen.lemonary.data.LibraryDisplayMode
 import com.finnuen.lemonary.data.LibraryGroup
 import com.finnuen.lemonary.data.LibraryMediaFilter
-import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.LibrarySort
 import com.finnuen.lemonary.data.SeriesGroup
 import com.finnuen.lemonary.data.Source
@@ -122,11 +118,6 @@ internal fun LibraryCard(
   val entry = group.primary
   val indicator = LibraryBadge.indicator(entry.subtitle)
   val remaining = if (indicator == CoverIndicator.REMAINING) ChapterText.remainingIncludingZero(entry.subtitle) else null
-  val mediaIcon = when (entry.mediaType) {
-    MediaType.MANGA -> Icons.Rounded.MenuBook
-    MediaType.ANIME -> Icons.Rounded.PlayArrow
-    MediaType.NOVEL -> Icons.Rounded.AutoStories
-  }
 
   val coverBox: @Composable () -> Unit = {
     Box(
@@ -226,11 +217,10 @@ internal fun LibraryCard(
                 size = 14.dp,
               )
               Spacer(Modifier.width(if (compact) 2.dp else 3.dp))
-              Icon(
-                imageVector = mediaIcon,
-                contentDescription = entry.mediaType.label,
+              MediaTypeGlyph(
+                media = entry.mediaType,
+                size = if (compact) 13.dp else 15.dp,
                 tint = Lavender,
-                modifier = Modifier.size(13.dp),
               )
               Spacer(Modifier.width(if (compact) 2.dp else 3.dp))
               Text(
@@ -244,6 +234,12 @@ internal fun LibraryCard(
                 name = entry.sourceName,
                 iconUrl = entry.sourceIconUrl.ifBlank { null },
                 size = 14.dp,
+              )
+              Spacer(Modifier.width(if (compact) 2.dp else 3.dp))
+              MediaTypeGlyph(
+                media = entry.mediaType,
+                size = if (compact) 13.dp else 15.dp,
+                tint = Lavender,
               )
               Spacer(Modifier.width(if (compact) 2.dp else 3.dp))
               Text(

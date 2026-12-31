@@ -131,10 +131,9 @@ window.__lemonaryExtract = function () {
     if (typeof value === 'string') {
       var v = value.trim();
       if (!v) return '';
-      if (v.indexOf('data:image') === 0) return '';
-      if (/^https?:\/\//i.test(v) || v.charAt(0) === '/') {
+      if (/^https?:\/\//i.test(v) || v.charAt(0) === '/' || v.indexOf('//') === 0) {
         // Covers can be extensionless CDN URLs; accept any absolute-ish path.
-        return absUrl(v);
+        return usableImageUrl(v);
       }
       return '';
     }
@@ -494,28 +493,98 @@ window.__lemonaryExtract = function () {
     return false;
   }
 
+  // Lazy-loading galleries often put a data: placeholder in src and the real
+  // cover in data-src/data-srcset or a picture source. Gather every candidate
+  // and skip placeholders instead of stopping at the first non-empty attribute.
+  var PLACEHOLDER_TOKENS = {
+    blank: 1, placeholder: 1, spacer: 1, loading: 1, lazy: 1, lazyplace: 1,
+    transparent: 1, pixel: 1, '1x1': 1, dummy: 1, empty: 1
+  };
+
+  function looksLikePlaceholder(u) {
+    var name = '';
+    try { name = decodeURIComponent((u.pathname || '').split('/').pop() || ''); } catch (e) { name = (u.pathname || '').split('/').pop() || ''; }
+    var stem = name.toLowerCase().replace(/\.[a-z0-9]+$/i, '');
+    if (!stem) return false;
+    var parts = stem.split(/[_\-.\s]+/);
+    for (var i = 0; i < parts.length; i++) {
+      if (PLACEHOLDER_TOKENS[parts[i]]) return true;
+    }
+    return false;
+  }
+
+  function usableImageUrl(value) {
+    if (!value) return '';
+    var v = String(value).trim();
+    if (!v) return '';
+    var m = /^url\((.*)\)$/i.exec(v);
+    if (m) {
+      v = m[1].trim().replace(/^['"]|['"]$/g, '').trim();
+      if (!v) return '';
+    }
+    if (/^(?:data:|blob:|about:|javascript:)/i.test(v)) return '';
+    var resolved = absUrl(v);
+    if (!resolved) return '';
+    try {
+      if (looksLikePlaceholder(new URL(resolved))) return '';
+    } catch (e) {}
+    return resolved;
+  }
+
+  function firstSrcsetUrl(value) {
+    if (!value) return '';
+    var parts = String(value).split(',');
+    for (var i = 0; i < parts.length; i++) {
+      var u = (parts[i] || '').trim().split(/\s+/)[0] || '';
+      if (usableImageUrl(u)) return u;
+    }
+    return '';
+  }
+
+  function backgroundImageOf(el) {
+    if (!el || !el.getAttribute) return '';
+    var attrs = ['data-background-image', 'data-background', 'data-bg', 'data-bg-src', 'data-cover'];
+    for (var i = 0; i < attrs.length; i++) {
+      var a = usableImageUrl(el.getAttribute(attrs[i]));
+      if (a) return a;
+    }
+    var style = el.getAttribute('style') || '';
+    var m = /background(?:-image)?\s*:[^;]*url\(\s*['"]?([^'")]+)['"]?\s*\)/i.exec(style);
+    if (m) return usableImageUrl(m[1]);
+    return '';
+  }
+
   function imageSrc(img) {
     if (!img) return '';
+    // Explicit lazy-load attributes describe the intended cover, so prefer
+    // them over currentSrc/src which may still hold a low-res placeholder.
+    var lazy = [];
+    function addLazy(value) { if (value) lazy.push(value); }
+    var attrs = ['data-src', 'data-lazy-src', 'data-original', 'data-original-src', 'data-url',
+      'data-lazy', 'data-echo', 'data-img', 'data-image', 'data-lazyload', 'data-bg-src', 'data-cover'];
+    for (var i = 0; i < attrs.length; i++) addLazy(img.getAttribute(attrs[i]));
+    addLazy(firstSrcsetUrl(img.getAttribute('data-srcset')));
+    addLazy(firstSrcsetUrl(img.getAttribute('srcset')));
+    var picture = img.closest ? img.closest('picture') : null;
+    var source = picture ? picture.querySelector('source[srcset], source[data-srcset]') : null;
+    if (source) {
+      addLazy(firstSrcsetUrl(source.getAttribute('data-srcset')));
+      addLazy(firstSrcsetUrl(source.getAttribute('srcset')));
+    }
+    addLazy(backgroundImageOf(img));
+    for (var c = 0; c < lazy.length; c++) {
+      var fromLazy = usableImageUrl(lazy[c]);
+      if (fromLazy) return fromLazy;
+    }
     var w = Number(img.getAttribute('width') || 0);
     var h = Number(img.getAttribute('height') || 0);
     if ((w > 0 && w < 24) || (h > 0 && h < 24)) return '';
-    var url = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-lazy-src') ||
-      img.getAttribute('data-original') || img.getAttribute('data-url') || img.getAttribute('data-lazy') || '';
-    var srcset = img.getAttribute('srcset') || img.getAttribute('data-srcset') || '';
-    if ((!url || url.indexOf('data:image') === 0 || /blank|placeholder|spacer|loading/i.test(url)) && srcset) {
-      var first = srcset.split(',')[0] || '';
-      url = first.trim().split(/\s+/)[0] || url;
+    var fallbacks = [img.currentSrc, img.getAttribute('src'), backgroundImageOf(img)];
+    for (var f = 0; f < fallbacks.length; f++) {
+      var resolved = usableImageUrl(fallbacks[f]);
+      if (resolved) return resolved;
     }
-    if (!url) {
-      var picture = img.closest ? img.closest('picture') : null;
-      var source = picture ? picture.querySelector('source[srcset], source[data-srcset]') : null;
-      if (source) {
-        var ss = source.getAttribute('srcset') || source.getAttribute('data-srcset') || '';
-        url = ((ss.split(',')[0] || '').trim().split(/\s+/)[0]) || '';
-      }
-    }
-    if (!url || url.indexOf('data:image') === 0) return '';
-    return absUrl(url);
+    return '';
   }
 
   function imageInfo(el) {
@@ -524,6 +593,20 @@ window.__lemonaryExtract = function () {
     if (img) {
       var src = imageSrc(img);
       if (src) return { src: src, alt: clean(img.getAttribute('alt') || img.getAttribute('title') || '') };
+    }
+    if (el.querySelectorAll) {
+      var images = el.querySelectorAll('img');
+      for (var i = 0; i < images.length && i < 4; i++) {
+        var extra = imageSrc(images[i]);
+        if (extra) return { src: extra, alt: clean(images[i].getAttribute('alt') || images[i].getAttribute('title') || '') };
+      }
+    }
+    var bg = backgroundImageOf(el);
+    if (bg) {
+      return {
+        src: bg,
+        alt: clean((el.getAttribute && (el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('data-title'))) || ''),
+      };
     }
     return null;
   }

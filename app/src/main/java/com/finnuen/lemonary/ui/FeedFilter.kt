@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -21,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,7 +85,7 @@ fun FeedFilterMenu(
     }
 
     if (mangaSites.isNotEmpty()) {
-      TypeFilterItem("Manga", Icons.Rounded.MenuBook, selected == FeedFilter.Manga) {
+      TypeFilterItem("Manga", MediaType.MANGA, selected == FeedFilter.Manga) {
         onSelect(FeedFilter.Manga)
         onDismissRequest()
       }
@@ -106,7 +102,7 @@ fun FeedFilterMenu(
     }
 
     if (animeSites.isNotEmpty()) {
-      TypeFilterItem("Anime", Icons.Rounded.PlayArrow, selected == FeedFilter.Anime) {
+      TypeFilterItem("Anime", MediaType.ANIME, selected == FeedFilter.Anime) {
         onSelect(FeedFilter.Anime)
         onDismissRequest()
       }
@@ -123,7 +119,7 @@ fun FeedFilterMenu(
     }
 
     if (novelSites.isNotEmpty()) {
-      TypeFilterItem("Novel", Icons.Rounded.AutoStories, selected == FeedFilter.Novel) {
+      TypeFilterItem("Novel", MediaType.NOVEL, selected == FeedFilter.Novel) {
         onSelect(FeedFilter.Novel)
         onDismissRequest()
       }
@@ -155,7 +151,7 @@ fun FeedFilterOptions(
     val novelSites = sources.filter { it.mediaType == MediaType.NOVEL }
     DrawerFilterRow("All", null, selected == FeedFilter.All) { onSelect(FeedFilter.All) }
     if (mangaSites.isNotEmpty()) {
-      DrawerFilterRow("Manga", Icons.Rounded.MenuBook, selected == FeedFilter.Manga) {
+      DrawerFilterRow("Manga", MediaType.MANGA, selected == FeedFilter.Manga) {
         onSelect(FeedFilter.Manga)
       }
       mangaSites.forEach { source ->
@@ -163,7 +159,7 @@ fun FeedFilterOptions(
       }
     }
     if (animeSites.isNotEmpty()) {
-      DrawerFilterRow("Anime", Icons.Rounded.PlayArrow, selected == FeedFilter.Anime) {
+      DrawerFilterRow("Anime", MediaType.ANIME, selected == FeedFilter.Anime) {
         onSelect(FeedFilter.Anime)
       }
       animeSites.forEach { source ->
@@ -171,7 +167,7 @@ fun FeedFilterOptions(
       }
     }
     if (novelSites.isNotEmpty()) {
-      DrawerFilterRow("Novel", Icons.Rounded.AutoStories, selected == FeedFilter.Novel) {
+      DrawerFilterRow("Novel", MediaType.NOVEL, selected == FeedFilter.Novel) {
         onSelect(FeedFilter.Novel)
       }
       novelSites.forEach { source ->
@@ -182,7 +178,7 @@ fun FeedFilterOptions(
 }
 
 @Composable
-private fun DrawerFilterRow(label: String, icon: ImageVector?, selected: Boolean, onClick: () -> Unit) {
+private fun DrawerFilterRow(label: String, media: MediaType?, selected: Boolean, onClick: () -> Unit) {
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -191,8 +187,8 @@ private fun DrawerFilterRow(label: String, icon: ImageVector?, selected: Boolean
       .padding(horizontal = 8.dp, vertical = 9.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (icon != null) {
-      Icon(icon, contentDescription = null, tint = if (selected) Lavender else TextMuted, modifier = Modifier.width(20.dp))
+    if (media != null) {
+      MediaTypeGlyph(media = media, size = 20.dp, tint = if (selected) Lavender else TextMuted)
       Spacer(Modifier.width(8.dp))
     }
     Text(
@@ -231,7 +227,7 @@ private fun DrawerSiteRow(source: Source, selected: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun TypeFilterItem(label: String, icon: ImageVector?, selected: Boolean, onClick: () -> Unit) {
+private fun TypeFilterItem(label: String, media: MediaType?, selected: Boolean, onClick: () -> Unit) {
   val tint = if (selected) Lavender else TextMain
   DropdownMenuItem(
     text = {
@@ -243,8 +239,8 @@ private fun TypeFilterItem(label: String, icon: ImageVector?, selected: Boolean,
         overflow = TextOverflow.Ellipsis,
       )
     },
-    leadingIcon = icon?.let {
-      { Icon(it, contentDescription = null, tint = if (selected) Lavender else TextMuted) }
+    leadingIcon = media?.let {
+      { MediaTypeGlyph(media = it, size = 20.dp, tint = if (selected) Lavender else TextMuted) }
     },
     trailingIcon = if (selected) {
       { Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Lavender) }
