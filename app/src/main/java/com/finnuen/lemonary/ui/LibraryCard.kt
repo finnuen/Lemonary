@@ -303,13 +303,13 @@ internal fun LibraryCard(
         overflow = TextOverflow.Ellipsis,
       )
       Spacer(Modifier.height(2.dp))
-      Text(
+      RunningText(
         text = entry.subtitle.ifBlank { " " },
-        modifier = Modifier.padding(horizontal = 2.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 2.dp),
         style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 9.sp else 11.sp),
         color = TextMuted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
       )
     }
   }

@@ -22,7 +22,8 @@ enum class LibrarySort(val key: String, val label: String) {
 enum class LibraryDisplayMode(val key: String, val label: String) {
   STANDARD("standard", "Standard"),
   COMPACT("compact", "Compact"),
-  THUMBNAIL("thumbnail", "Thumbnail only");
+  THUMBNAIL("thumbnail", "Thumbnail only"),
+  DETAILED("detailed", "Detailed");
 
   companion object {
     fun fromKey(key: String?): LibraryDisplayMode = entries.firstOrNull { it.key == key } ?: STANDARD

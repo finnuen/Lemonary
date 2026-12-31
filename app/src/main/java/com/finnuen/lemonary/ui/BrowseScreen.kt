@@ -619,7 +619,7 @@ private fun SearchResultCard(
       group = group,
       stacked = false,
       compact = columns >= 4,
-      displayMode = displayMode,
+      displayMode = if (displayMode == LibraryDisplayMode.DETAILED) LibraryDisplayMode.STANDARD else displayMode,
       hideIndicator = hideIndicator,
       selected = false,
       selectMode = false,

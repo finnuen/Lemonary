@@ -10,6 +10,7 @@ import com.finnuen.lemonary.data.BackupSavedLogin
 import com.finnuen.lemonary.data.BackupSession
 import com.finnuen.lemonary.data.BackupSettings
 import com.finnuen.lemonary.data.BackupSource
+import com.finnuen.lemonary.data.LibraryDisplayMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -54,6 +55,11 @@ class BackupCodecTest {
     val decoded = BackupCodec.decode(BackupCodec.encode(file))
     assertEquals(true, decoded?.settings?.hideFinished)
     assertEquals("compact", decoded?.settings?.libraryDisplayMode)
+  }
+
+  @Test
+  fun detailedDisplayModeKeyResolves() {
+    assertEquals(LibraryDisplayMode.DETAILED, LibraryDisplayMode.fromKey("detailed"))
   }
 
   @Test

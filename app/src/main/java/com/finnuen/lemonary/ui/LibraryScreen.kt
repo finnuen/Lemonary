@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -155,6 +158,8 @@ fun LibraryScreen(
   var openGroup by remember { mutableStateOf<SeriesGroup?>(null) }
   var siteMenuFor by remember { mutableStateOf<LibraryMediaFilter?>(null) }
   val gridState = rememberLazyGridState()
+  val listState = rememberLazyListState()
+  val detailedMode = settings.libraryDisplayMode == LibraryDisplayMode.DETAILED
   val dragState = remember { DragSelectState<String>() }
   val haptics = LocalHapticFeedback.current
   val density = LocalDensity.current
@@ -278,14 +283,31 @@ fun LibraryScreen(
     selectMode = true
   }
 
+  val onGroupTap: (Int) -> Unit = { index ->
+    visible.getOrNull(index)?.let { group ->
+      if (selectMode) {
+        selectedCards = if (group.key in selectedCards) selectedCards - group.key else selectedCards + group.key
+      } else if (group.entries.size == 1) {
+        val entry = group.primary
+        onOpenEntry(entry.sourceId, entry.url)
+      } else {
+        openGroup = group
+      }
+    }
+  }
+
   // Keep the selection range growing while the finger rests near an edge.
-  LaunchedEffect(dragState.active) {
+  LaunchedEffect(dragState.active, detailedMode) {
     if (!dragState.active) return@LaunchedEffect
     val edge = with(density) { 72.dp.toPx() }
     val maxSpeed = with(density) { 18.dp.toPx() }
     while (isActive) {
       if (dragState.moved) {
-        val viewport = gridState.layoutInfo.viewportSize.height.toFloat()
+        val viewport = if (detailedMode) {
+          listState.layoutInfo.viewportSize.height.toFloat()
+        } else {
+          gridState.layoutInfo.viewportSize.height.toFloat()
+        }
         val clearance = with(density) { 130.dp.toPx() }
         val bottomEdge = (viewport - clearance).coerceAtLeast(edge)
         val y = dragState.pointer.y
@@ -295,11 +317,19 @@ fun LibraryScreen(
           else -> 0f
         }
         if (delta != 0f) {
-          gridState.dispatchRawDelta(delta)
-          dragState.extendTo(
-            indexAtGridClamped(gridState, dragState.pointer).coerceAtLeast(0),
-            onDragSelection,
-          )
+          if (detailedMode) {
+            listState.dispatchRawDelta(delta)
+            dragState.extendTo(
+              indexAtListClamped(listState, dragState.pointer) { it }.coerceAtLeast(0),
+              onDragSelection,
+            )
+          } else {
+            gridState.dispatchRawDelta(delta)
+            dragState.extendTo(
+              indexAtGridClamped(gridState, dragState.pointer).coerceAtLeast(0),
+              onDragSelection,
+            )
+          }
         }
       }
       withFrameNanos { }
@@ -371,51 +401,76 @@ fun LibraryScreen(
               }
             }
             else -> {
-              val grouped = state.groupDuplicates
-              val columns = settings.libraryColumns.coerceIn(2, 4)
-              val horizontalSpacing = if (columns >= 4) 8.dp else 10.dp
-              val verticalSpacing = horizontalSpacing
-              LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                state = gridState,
-                modifier = Modifier
-                  .fillMaxSize()
-                  .dragSelect(
-                    dragState = dragState,
-                    selectedIds = { selectedCards },
-                    ids = { visible.map { it.key } },
-                    onSelectionChange = onDragSelection,
-                    onTap = { index ->
-                      visible.getOrNull(index)?.let { group ->
-                        if (selectMode) {
-                          selectedCards = if (group.key in selectedCards) selectedCards - group.key else selectedCards + group.key
-                        } else if (group.entries.size == 1) {
-                          val entry = group.primary
-                          onOpenEntry(entry.sourceId, entry.url)
-                        } else {
-                          openGroup = group
-                        }
-                      }
-                    },
-                    haptics = haptics,
-                    indexAt = { pos -> indexAtGrid(gridState, pos) },
-                    indexAtDrag = { pos -> indexAtGridClamped(gridState, pos) },
-                  ),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (selectMode) 170.dp else 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
-                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-              ) {
-                items(visible, key = { it.key }) { group ->
-                  val isSelected = group.key in selectedCards
-                  LibraryCard(
-                    group = group,
-                    stacked = grouped && group.isGrouped,
-                    compact = columns >= 4,
-                    displayMode = settings.libraryDisplayMode,
-                    hideIndicator = settings.hideThumbnailIndicator,
-                    selected = isSelected,
-                    selectMode = selectMode,
-                  )
+              if (detailedMode) {
+                LazyColumn(
+                  state = listState,
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .dragSelect(
+                      dragState = dragState,
+                      selectedIds = { selectedCards },
+                      ids = { visible.map { it.key } },
+                      onSelectionChange = onDragSelection,
+                      onTap = onGroupTap,
+                      haptics = haptics,
+                      indexAt = { pos -> indexAtList(listState, pos) { it } },
+                      indexAtDrag = { pos -> indexAtListClamped(listState, pos) { it } },
+                    ),
+                  contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (selectMode) 170.dp else 24.dp),
+                ) {
+                  itemsIndexed(visible, key = { _, group -> group.key }) { index, group ->
+                    LibraryDetailedRow(
+                      group = group,
+                      selected = group.key in selectedCards,
+                      selectMode = selectMode,
+                    )
+                    if (index < visible.lastIndex) {
+                      Box(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .padding(horizontal = 4.dp)
+                          .height(1.dp)
+                          .background(InkOutline.copy(alpha = 0.55f)),
+                      )
+                    }
+                  }
+                }
+              } else {
+                val grouped = state.groupDuplicates
+                val columns = settings.libraryColumns.coerceIn(2, 4)
+                val horizontalSpacing = if (columns >= 4) 8.dp else 10.dp
+                val verticalSpacing = horizontalSpacing
+                LazyVerticalGrid(
+                  columns = GridCells.Fixed(columns),
+                  state = gridState,
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .dragSelect(
+                      dragState = dragState,
+                      selectedIds = { selectedCards },
+                      ids = { visible.map { it.key } },
+                      onSelectionChange = onDragSelection,
+                      onTap = onGroupTap,
+                      haptics = haptics,
+                      indexAt = { pos -> indexAtGrid(gridState, pos) },
+                      indexAtDrag = { pos -> indexAtGridClamped(gridState, pos) },
+                    ),
+                  contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (selectMode) 170.dp else 24.dp),
+                  horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+                  verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                ) {
+                  items(visible, key = { it.key }) { group ->
+                    val isSelected = group.key in selectedCards
+                    LibraryCard(
+                      group = group,
+                      stacked = grouped && group.isGrouped,
+                      compact = columns >= 4,
+                      displayMode = settings.libraryDisplayMode,
+                      hideIndicator = settings.hideThumbnailIndicator,
+                      selected = isSelected,
+                      selectMode = selectMode,
+                    )
+                  }
                 }
               }
             }
@@ -835,72 +890,79 @@ fun LibraryScreen(
           ) {
             Text("DISPLAY MODE", style = MaterialTheme.typography.labelSmall, color = TextMuted, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-              LibraryDisplayMode.entries.forEach { mode ->
-                val selected = settings.libraryDisplayMode == mode
-                Surface(
-                  shape = RoundedCornerShape(50),
-                  color = if (selected) LavenderSoft else InkCard,
-                  modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .clickable { onSetDisplayMode(mode) },
-                ) {
-                  Box(Modifier.padding(vertical = 9.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                      text = mode.label,
-                      style = MaterialTheme.typography.labelMedium,
-                      color = if (selected) Lavender else TextMain,
-                      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              LibraryDisplayMode.entries.chunked(2).forEach { rowModes ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                  rowModes.forEach { mode ->
+                    val selected = settings.libraryDisplayMode == mode
+                    Surface(
+                      shape = RoundedCornerShape(50),
+                      color = if (selected) LavenderSoft else InkCard,
+                      modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSetDisplayMode(mode) },
+                    ) {
+                      Box(Modifier.padding(vertical = 9.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                          text = mode.label,
+                          style = MaterialTheme.typography.labelMedium,
+                          color = if (selected) Lavender else TextMain,
+                          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
                   }
+                  if (rowModes.size == 1) Spacer(Modifier.weight(1f))
                 }
               }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { onSetHideIndicator(!settings.hideThumbnailIndicator) }
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Checkbox(
-                checked = settings.hideThumbnailIndicator,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(
-                  checkedColor = Lavender,
-                  checkmarkColor = OnLavender,
-                  uncheckedColor = TextMuted,
-                ),
-              )
-              Spacer(Modifier.width(8.dp))
-              Text("Remove indicator from thumbnail", style = MaterialTheme.typography.bodyMedium, color = TextMain)
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("GRID SIZE", style = MaterialTheme.typography.labelSmall, color = TextMuted, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              listOf(2, 3, 4).forEach { columns ->
-                val selected = settings.libraryColumns == columns
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = if (selected) LavenderSoft else InkCard,
-                  modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSetColumns(columns) },
-                ) {
-                  Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                      text = "$columns columns",
-                      style = MaterialTheme.typography.labelMedium,
-                      color = if (selected) Lavender else TextMain,
-                      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    )
+            if (settings.libraryDisplayMode != LibraryDisplayMode.DETAILED) {
+              Spacer(Modifier.height(12.dp))
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable { onSetHideIndicator(!settings.hideThumbnailIndicator) }
+                  .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Checkbox(
+                  checked = settings.hideThumbnailIndicator,
+                  onCheckedChange = null,
+                  colors = CheckboxDefaults.colors(
+                    checkedColor = Lavender,
+                    checkmarkColor = OnLavender,
+                    uncheckedColor = TextMuted,
+                  ),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Remove indicator from thumbnail", style = MaterialTheme.typography.bodyMedium, color = TextMain)
+              }
+              Spacer(Modifier.height(12.dp))
+              Text("GRID SIZE", style = MaterialTheme.typography.labelSmall, color = TextMuted, fontWeight = FontWeight.SemiBold)
+              Spacer(Modifier.height(8.dp))
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(2, 3, 4).forEach { columns ->
+                  val selected = settings.libraryColumns == columns
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) LavenderSoft else InkCard,
+                    modifier = Modifier
+                      .weight(1f)
+                      .clip(RoundedCornerShape(10.dp))
+                      .clickable { onSetColumns(columns) },
+                  ) {
+                    Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                      Text(
+                        text = "$columns columns",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) Lavender else TextMain,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                      )
+                    }
                   }
                 }
               }

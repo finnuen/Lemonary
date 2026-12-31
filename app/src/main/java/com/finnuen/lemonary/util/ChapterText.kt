@@ -13,6 +13,7 @@ import kotlin.math.ceil
 object ChapterText {
   private const val LABEL = """(?:(?:last|latest|current|new)\s+)?(?:chapter|ch\.?|episode|eps?\.?|ep\.?)"""
   private val progressToken = Regex("""(?i)\b(?:chapters?|ch|episodes?|eps?|ep)\.?\s*(?=\d)""")
+  private val progressWordPrefix = Regex("""(?i)^\s*(?:reading\s+)?progress\b\s*[:\-–—]?\s*""")
   private val labelPrefix = Regex("""(?i)^(?:(?:last|latest|current|new)\s+)?(?:chapter|ch\.?|episode|eps?\.?|ep\.?)\s*:?\s*""")
   private val labeledProgress = Regex(
     """(?i)\b$LABEL\s*:?\s*(\d+(?:\.\d+)?)\s*(?:/|of|out\s+of)\s*(\d+(?:\.\d+)?)\b""",
@@ -47,29 +48,40 @@ object ChapterText {
   /** Rewrites chapter/episode labels for the source's media type. */
   fun formatProgress(text: String, isAnime: Boolean): String {
     if (text.isBlank()) return text
+    val cleaned = progressWordPrefix.replaceFirst(text, "").trim()
+    if (cleaned.isBlank()) return cleaned
     val word = if (isAnime) "Episode" else "Chapter"
-    val labeled = labeledProgress.find(text)
+    val labeled = labeledProgress.find(cleaned)
     if (labeled != null) {
       val replaced = labelPrefix.replaceFirst(labeled.value, "$word ")
-      return text.replaceRange(labeled.range, replaced)
+      return cleaned.replaceRange(labeled.range, replaced)
     }
-    if (!ratingHint.containsMatchIn(text)) {
-      val bare = bareProgress.find(text)
+    if (!ratingHint.containsMatchIn(cleaned)) {
+      val bare = bareProgress.find(cleaned)
       if (bare != null) {
         val current = bare.groupValues[1].toDoubleOrNull()
         val total = bare.groupValues[2].toDoubleOrNull()
         if (current != null && total != null && total > 0.0 && current <= total) {
           val replacement = "$word ${bare.groupValues[1]} / ${bare.groupValues[2]}"
-          return text.replaceRange(bare.range, replacement)
+          return cleaned.replaceRange(bare.range, replacement)
         }
       }
     }
-    val single = singleProgress.find(text)
+    val single = singleProgress.find(cleaned)
     if (single != null) {
       val replaced = labelPrefix.replaceFirst(single.value, "$word ")
-      return text.replaceRange(single.range, replaced)
+      return cleaned.replaceRange(single.range, replaced)
     }
-    return progressToken.replace(text, "$word ").replace(spaces, " ").trim()
+    return progressToken.replace(cleaned, "$word ").replace(spaces, " ").trim()
+  }
+
+  private fun formatNumber(value: Double): String =
+    if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+
+  /** "Chapter 3 / 5" or "Progress: Ch. 3/5" -> "3/5"; null when there is no pair. */
+  fun progressFraction(text: String): String? {
+    val match = pair(text) ?: return null
+    return "${formatNumber(match.current)}/${formatNumber(match.total)}"
   }
 
   /** Manga default; kept for callers that do not know a source type. */

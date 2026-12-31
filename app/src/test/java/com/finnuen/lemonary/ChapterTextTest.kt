@@ -116,6 +116,29 @@ class ChapterTextTest {
     assertNull(ChapterText.remaining("Last chapter: 18.1"))
     assertEquals(7, ChapterText.remaining("Latest chapter: 5 / 12"))
   }
+
+  @Test
+  fun leadingProgressWordIsRemovedFromDisplayedLabels() {
+    assertEquals("Chapter 4 / 372", ChapterText.formatProgress("Progress: Chapter 4 / 372", isAnime = false))
+    assertEquals("Episode 4 / 372", ChapterText.formatProgress("Progress: Chapter 4 / 372", isAnime = true))
+    assertEquals("Chapter 12 / 176", ChapterText.formatProgress("Reading progress: 12 of 176", isAnime = false))
+    assertEquals("Chapter 18.1", ChapterText.formatProgress("Progress: Last chapter: 18.1", isAnime = false))
+    assertEquals("N/A (Didn't you read?)", ChapterText.formatProgress("Progress: N/A (Didn't you read?)", isAnime = false))
+    assertEquals(368, ChapterText.remainingIncludingZero("Progress: Chapter 4 / 372"))
+    assertEquals(368, ChapterText.remainingIncludingZero(ChapterText.formatProgress("Progress: Chapter 4 / 372", false)))
+  }
+
+  @Test
+  fun detailedRowProgressFractionAndRemainingCount() {
+    assertEquals("4/372", ChapterText.progressFraction("Progress: Chapter 4 / 372"))
+    assertEquals("4.5/18", ChapterText.progressFraction("Ch. 4.5 / 18"))
+    assertEquals("12/176", ChapterText.progressFraction("12 of 176"))
+    assertNull(ChapterText.progressFraction("No tracker"))
+    assertEquals(2, ChapterText.remainingIncludingZero("Chapter 3 / 5"))
+    assertEquals(1, ChapterText.remainingIncludingZero("Chapter 4 / 5"))
+    assertEquals(0, ChapterText.remainingIncludingZero("Chapter 5 / 5"))
+    assertNull(ChapterText.remainingIncludingZero("No tracker"))
+  }
 }
 
 class FaviconFinderTest {
