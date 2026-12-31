@@ -8,7 +8,7 @@ Lemonary is a simple, dark Android shelf for the manga, anime and novel sites yo
 
 ![Lemonary Library and Browse screens](docs/screenshot.png)
 
-Current version: **1.23**.
+Current version: **1.24**.
 
 ## What it does
 

@@ -6,7 +6,7 @@ Guidance for anyone — human or automated — changing Lemonary. Read this befo
 
 Lemonary is a blank Android shell for manga, anime and novel sites the user already reads and watches. A source needs only a name, main page, category (`Manga`, `Anime` or `Novel`), and a Library/followed-titles link added after signing in on the real site. Updates and History are built from Library chapter/episode progress changes unless the user also links a real updates or history page. The app opens the real site in a persistent in-app browser for sign-in, reading and playback; a hidden WebView pool and a WorkManager worker render linked pages so a generic JSON-first, DOM-second extractor fills the tabs. Kotlin + Jetpack Compose, one app module, no backend.
 
-Current version: **1.23** (first release line). The project lives on GitHub (`finnuen/Lemonary`) and mirrors to GitLab (`finnuen/Lemonary`). The project was renamed from Lemonate to Lemonary at 0.12 (new package `com.finnuen.lemonary`, database `lemonary.db`, prefs `lemonary_settings`, backup `lemonary-backup.json`, launcher icon from the user's JPEG; 0.13 regenerated it from `image_f596051a.jpg` with a white rounded tile and larger lemon matching Lemon MTL).
+Current version: **1.24** (first release line). The project lives on GitHub (`finnuen/Lemonary`) and mirrors to GitLab (`finnuen/Lemonary`). The project was renamed from Lemonate to Lemonary at 0.12 (new package `com.finnuen.lemonary`, database `lemonary.db`, prefs `lemonary_settings`, backup `lemonary-backup.json`, launcher icon from the user's JPEG; 0.13 regenerated it from `image_f596051a.jpg` with a white rounded tile and larger lemon matching Lemon MTL).
 
 ## Build and test
 
@@ -88,7 +88,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -KeepVersion
 | `ui/DragSelect.kt` | Long-press slide-to-select gesture ported from Neat Gallery: generic `DragSelectState<T>` recomputes range from pre-drag snapshot, `Modifier.dragSelect` handles long-press drag/tap/scroll passthrough. Tap lookup `indexAtGrid`/`indexAtList` is strict (outside every visible item returns -1 so blank space never opens the last item); drag lookup `indexAtGridClamped`/`indexAtListClamped` (passed as `indexAtDrag`) clamps to the nearest item. List day headers map to -1. `dragSelect` is a `@Composable` modifier extension that reads every dynamic input (`selectedIds`, `ids`, callbacks, lookups, haptics, `firstItemIndex`) through `rememberUpdatedState`, so list changes (like adding a site) never leave a stale `onTap` closure. Auto-scroll near edges is in each screen via `LaunchedEffect(dragState.active)` + `dispatchRawDelta`. |
 | `ui/FeedFilter.kt` | Shared media/site filter logic (`All`, `Manga`, `Anime`, `Novel`, site), dropdown for Updates/History and row-based `FeedFilterOptions` for Library drawer, ordered Manga, Anime, Novel; media rows use `MediaTypeGlyph`. |
 | `ui/MediaTypeGlyph.kt` | Custom Canvas media glyphs: thin lavender rounded-square outline with a play triangle (`Anime`), picture (`Manga`), or three evenly spaced text lines (`Novel`: indented first row, two full rows below); theme-tinted and size-aware. |
-| `ui/LibraryTabIcon.kt` | Custom `ImageVector` Library tab icon: four thin-outline book spines, the last leaning; tinted by `NavigationBarItem`. |
+| `ui/LibraryTabIcon.kt` | Custom `ImageVector` Library tab icon: three upright book spines and one leaning spine as clean rounded outlines (stroke 1.6, no spine bands) for legibility at 23dp; tinted by `NavigationBarItem`. |
 | `ui/Components.kt` | TopHeader, SyncingPill, SourceIcon/SourceAvatar, CoverImage, SearchField, EmptyState, SheetHandle, ConfirmDialog. |
 | `app/src/main/AndroidManifest.xml` | MainActivity `configChanges`; permissions INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, SYSTEM_ALERT_WINDOW, POST_NOTIFICATIONS, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, REQUEST_INSTALL_PACKAGES; merges WorkManager `SystemForegroundService` with `foregroundServiceType="dataSync"`; FileProvider authority `${applicationId}.updates` with `res/xml/update_paths.xml` for cached update APKs. |
 | `app/build.gradle.kts` | Dependencies, serialization plugin, version from `version.properties`. |
@@ -385,6 +385,14 @@ Only `version.properties` and `build.ps1` own the number. Do not hardcode a vers
 - README current version updated to 1.23. 136 JVM tests pass.
 - Release build: `build.ps1 -Release` bumped `version.properties` to `1.23` / code `48`; signed APK `build\Lemonary_v1.23.apk` (15,380,800 bytes, SHA-256 `d52749e301fe330679d42458b7e1b926a3a19847853e2a38554988b60394bba2`; V2 signer cert SHA-256 `b3e673783e6d8f07725e025f5653ac3f8036840973341cd16362209869083cf1`); installed over 1.22 on phone preserving data; old v1.22 APK recycled.
 - 1.23 is built and verified locally; not released or pushed yet.
+
+## Verification notes (1.24)
+
+- Checkpoint before 1.24 edits: `Lemonary_v1.23-checkpoint-270101-0417.zip` (6896 files, verified; previous-version builds excluded).
+- Library tab icon simplified for legibility at 23dp: three upright clean rounded-rectangle spines plus one leaning spine, stroke 1.6, no inner spine bands. Phone verified the icon in the bottom bar with 1.24 installed over 1.23 preserving data. 136 JVM tests pass.
+- README current version updated to 1.24.
+- Release build: `build.ps1 -Release` bumped `version.properties` to `1.24` / code `49`; signed APK `build\Lemonary_v1.24.apk` (15,380,800 bytes, SHA-256 `6067e9800c215139979a66558f8dd23da63f7dab78a43e8d3a3a0bafd80340e0`; V2 signer cert SHA-256 `b3e673783e6d8f07725e025f5653ac3f8036840973341cd16362209869083cf1`); old v1.23 APK recycled.
+- 1.24 is built and verified locally; not released or pushed yet.
 
 ## Known limits / open verification
 

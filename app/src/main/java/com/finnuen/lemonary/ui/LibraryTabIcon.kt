@@ -9,8 +9,8 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * Library tab icon: four thin-outline book spines, the last one leaning, drawn
- * to match the app's rounded-stroke glyph style.
+ * Library tab icon: three upright book spines and one leaning spine, drawn as
+ * a clean rounded outline that stays legible at 23dp.
  */
 val LibraryTabIcon: ImageVector by lazy {
   ImageVector.Builder(
@@ -20,47 +20,45 @@ val LibraryTabIcon: ImageVector by lazy {
     viewportWidth = 24f,
     viewportHeight = 24f,
   ).apply {
-    fun spine(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, x4: Float, y4: Float) {
+    fun outline(block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) {
       path(
         fill = null,
         stroke = SolidColor(Color.Black),
-        strokeLineWidth = 1.45f,
+        strokeLineWidth = 1.6f,
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round,
-      ) {
-        moveTo(x1, y1)
-        lineTo(x2, y2)
-        lineTo(x3, y3)
-        lineTo(x4, y4)
-        close()
-      }
+        pathBuilder = block,
+      )
     }
-    // Three upright spines with slightly different heights.
-    spine(2.6f, 3.2f, 5.6f, 3.2f, 5.6f, 20.4f, 2.6f, 20.4f)
-    spine(6.7f, 2.7f, 9.7f, 2.7f, 9.7f, 20.4f, 6.7f, 20.4f)
-    spine(10.8f, 3.5f, 13.8f, 3.5f, 13.8f, 20.4f, 10.8f, 20.4f)
-    // Fourth spine leaning to the right.
-    spine(16.5f, 4.1f, 20.2f, 5.2f, 18.5f, 20.4f, 14.8f, 19.3f)
-
-    // Small spine bands near the top and bottom.
-    fun band(x1: Float, y1: Float, x2: Float, y2: Float) {
-      path(
-        fill = null,
-        stroke = SolidColor(Color.Black),
-        strokeLineWidth = 1.1f,
-        strokeLineCap = StrokeCap.Round,
-      ) {
-        moveTo(x1, y1)
-        lineTo(x2, y2)
-      }
+    // Three upright books: clean rectangles, no inner clutter.
+    outline {
+      moveTo(2.5f, 4.0f)
+      lineTo(5.9f, 4.0f)
+      lineTo(5.9f, 20.0f)
+      lineTo(2.5f, 20.0f)
+      close()
     }
-    band(2.6f, 6.0f, 5.6f, 6.0f)
-    band(2.6f, 17.6f, 5.6f, 17.6f)
-    band(6.7f, 5.5f, 9.7f, 5.5f)
-    band(6.7f, 17.6f, 9.7f, 17.6f)
-    band(10.8f, 6.2f, 13.8f, 6.2f)
-    band(10.8f, 17.6f, 13.8f, 17.6f)
-    band(15.1f, 6.9f, 19.7f, 8.4f)
-    band(14.9f, 16.9f, 18.8f, 18.1f)
+    outline {
+      moveTo(6.9f, 3.0f)
+      lineTo(10.3f, 3.0f)
+      lineTo(10.3f, 20.0f)
+      lineTo(6.9f, 20.0f)
+      close()
+    }
+    outline {
+      moveTo(11.3f, 4.6f)
+      lineTo(14.7f, 4.6f)
+      lineTo(14.7f, 20.0f)
+      lineTo(11.3f, 20.0f)
+      close()
+    }
+    // Fourth book leaning right.
+    outline {
+      moveTo(16.9f, 4.9f)
+      lineTo(20.6f, 5.8f)
+      lineTo(18.9f, 20.0f)
+      lineTo(15.2f, 19.1f)
+      close()
+    }
   }.build()
 }
