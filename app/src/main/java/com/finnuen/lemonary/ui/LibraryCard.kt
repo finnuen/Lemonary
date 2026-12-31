@@ -88,6 +88,7 @@ import com.finnuen.lemonary.data.FeedKind
 import com.finnuen.lemonary.data.LibraryDisplayMode
 import com.finnuen.lemonary.data.LibraryGroup
 import com.finnuen.lemonary.data.LibraryMediaFilter
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.LibrarySort
 import com.finnuen.lemonary.data.SeriesGroup
 import com.finnuen.lemonary.data.Source
@@ -121,7 +122,11 @@ internal fun LibraryCard(
   val entry = group.primary
   val indicator = LibraryBadge.indicator(entry.subtitle)
   val remaining = if (indicator == CoverIndicator.REMAINING) ChapterText.remainingIncludingZero(entry.subtitle) else null
-  val mediaIcon = if (entry.sourceIsAnime) Icons.Rounded.PlayArrow else Icons.Rounded.MenuBook
+  val mediaIcon = when (entry.mediaType) {
+    MediaType.MANGA -> Icons.Rounded.MenuBook
+    MediaType.ANIME -> Icons.Rounded.PlayArrow
+    MediaType.NOVEL -> Icons.Rounded.AutoStories
+  }
 
   val coverBox: @Composable () -> Unit = {
     Box(
@@ -223,7 +228,7 @@ internal fun LibraryCard(
               Spacer(Modifier.width(if (compact) 2.dp else 3.dp))
               Icon(
                 imageVector = mediaIcon,
-                contentDescription = if (entry.sourceIsAnime) "Anime" else "Manga",
+                contentDescription = entry.mediaType.label,
                 tint = Lavender,
                 modifier = Modifier.size(13.dp),
               )

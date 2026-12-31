@@ -1,5 +1,6 @@
 package com.finnuen.lemonary
 
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.Source
 import com.finnuen.lemonary.ui.FeedFilter
 import org.junit.Assert.assertEquals
@@ -8,40 +9,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FeedFilterTest {
-  private fun source(id: Long, anime: Boolean) = Source(
+  private fun source(id: Long, media: MediaType = MediaType.MANGA) = Source(
     id = id,
     name = "S$id",
     homeUrl = "https://example.org/$id",
     libraryUrl = null,
     updatesUrl = null,
     historyUrl = null,
-    isAnime = anime,
+    isAnime = media == MediaType.ANIME,
+    isNovel = media == MediaType.NOVEL,
   )
 
   @Test
   fun typeFiltersMatchBySourceType() {
-    assertTrue(FeedFilter.All.matches(1, true))
-    assertTrue(FeedFilter.All.matches(1, false))
-    assertTrue(FeedFilter.Anime.matches(1, true))
-    assertFalse(FeedFilter.Anime.matches(1, false))
-    assertTrue(FeedFilter.Manga.matches(1, false))
-    assertFalse(FeedFilter.Manga.matches(1, true))
+    assertTrue(FeedFilter.All.matches(1, MediaType.MANGA))
+    assertTrue(FeedFilter.All.matches(1, MediaType.ANIME))
+    assertTrue(FeedFilter.All.matches(1, MediaType.NOVEL))
+    assertTrue(FeedFilter.Manga.matches(1, MediaType.MANGA))
+    assertFalse(FeedFilter.Manga.matches(1, MediaType.ANIME))
+    assertFalse(FeedFilter.Manga.matches(1, MediaType.NOVEL))
+    assertTrue(FeedFilter.Anime.matches(1, MediaType.ANIME))
+    assertFalse(FeedFilter.Anime.matches(1, MediaType.MANGA))
+    assertTrue(FeedFilter.Novel.matches(1, MediaType.NOVEL))
+    assertFalse(FeedFilter.Novel.matches(1, MediaType.MANGA))
   }
 
   @Test
   fun siteFilterMatchesOnlyThatSource() {
     val filter = FeedFilter.Site(2)
-    assertTrue(filter.matches(2, true))
-    assertTrue(filter.matches(2, false))
-    assertFalse(filter.matches(3, true))
-    assertFalse(filter.matches(3, false))
+    assertTrue(filter.matches(2, MediaType.ANIME))
+    assertTrue(filter.matches(2, MediaType.NOVEL))
+    assertFalse(filter.matches(3, MediaType.MANGA))
   }
 
   @Test
   fun filterFallsBackToAllWhenTypeOrSiteDisappears() {
-    assertEquals(FeedFilter.All, FeedFilter.Anime.resolvedAgainst(listOf(source(1, false))))
-    assertEquals(FeedFilter.Anime, FeedFilter.Anime.resolvedAgainst(listOf(source(1, false), source(2, true))))
-    assertEquals(FeedFilter.All, FeedFilter.Site(9).resolvedAgainst(listOf(source(1, true))))
-    assertEquals(FeedFilter.Site(2), FeedFilter.Site(2).resolvedAgainst(listOf(source(1, true), source(2, false))))
+    assertEquals(FeedFilter.All, FeedFilter.Anime.resolvedAgainst(listOf(source(1, MediaType.MANGA))))
+    assertEquals(FeedFilter.Anime, FeedFilter.Anime.resolvedAgainst(listOf(source(1, MediaType.MANGA), source(2, MediaType.ANIME))))
+    assertEquals(FeedFilter.Novel, FeedFilter.Novel.resolvedAgainst(listOf(source(1, MediaType.NOVEL))))
+    assertEquals(FeedFilter.All, FeedFilter.Site(9).resolvedAgainst(listOf(source(1, MediaType.ANIME))))
+    assertEquals(FeedFilter.Site(2), FeedFilter.Site(2).resolvedAgainst(listOf(source(1, MediaType.ANIME), source(2, MediaType.MANGA))))
   }
 }

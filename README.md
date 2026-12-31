@@ -4,15 +4,15 @@ Android        :  https://github.com/finnuen/Lemonary/releases/latest/download/L
 
 # Lemonary
 
-Lemonary is a simple, dark Android shelf for the manga and anime sites you already use. Add a site by pasting its link, sign in on the site's own page, and Lemonary keeps its Library, updates and history in one place. It ships with no site links, presets, catalogs or recommendations.
+Lemonary is a simple, dark Android shelf for the manga, anime and novel sites you already use. Add a site by pasting its link, sign in on the site's own page, and Lemonary keeps its Library, updates and history in one place. It ships with no site links, presets, catalogs or recommendations.
 
 ![Lemonary Library and Browse screens](docs/screenshot.png)
 
-Current version: **1.12**.
+Current version: **1.13**.
 
 ## What it does
 
-- **Add any site.** Tap **+**, enter a name and main page, and mark it as an anime site if it streams episodes. Sign in in the built-in browser, open your Library or followed-titles page, then tap **Add as library link**. Updates and History are built from your Library progress automatically.
+- **Add any site.** Tap **+**, enter a name, main page and category (`Manga`, `Anime` or `Novel`). Sign in in the built-in browser, open your Library or followed-titles page, then tap **Add as library link**. Updates and History are built from your Library progress automatically.
 - **Library.** Cover cards with a clean grid, sorting, filters, search and custom groups. Long-press to select cards, drag to select a range, and add them to groups.
 - **Progress badges.** Cards show how many chapters or episodes are left when the site gives a current and total count. When no reliable total is available, the card shows **No tracker** instead of a guessed number.
 - **Updates and History.** Unread updates, duplicate updates from different sites folded into one row, and history grouped by day.
@@ -36,7 +36,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk21'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -KeepVersion
 ```
 
-The script runs unit tests, builds the APK and copies it to `build\Lemonary_v1.12.apk`. Use `-Release` with a gitignored `keystore.properties` for a signed release APK. Direct check: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
+The script runs unit tests, builds the APK and copies it to `build\Lemonary_v1.13.apk`. Use `-Release` with a gitignored `keystore.properties` for a signed release APK. Direct check: `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
 
 ## License
 

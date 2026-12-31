@@ -175,6 +175,7 @@ object BackupManager {
         excludedAllSites = s.excludedAllSites.toSet(),
         excludedAnimeSites = s.excludedAnimeSites.toSet(),
         excludedMangaSites = s.excludedMangaSites.toSet(),
+        excludedNovelSites = s.excludedNovelSites.toSet(),
         adBlockEnabled = s.adBlockEnabled,
         backgroundSyncEnabled = s.backgroundSyncEnabled,
         backgroundSyncMinutes = s.backgroundSyncMinutes.coerceAtLeast(60),

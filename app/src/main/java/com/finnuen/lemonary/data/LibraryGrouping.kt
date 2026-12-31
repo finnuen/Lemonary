@@ -36,13 +36,21 @@ object LibraryGrouping {
     return entries.none { (it.sourceId to it.itemKey) in pairs }
   }
 
-  fun titleKey(title: String, isAnime: Boolean): String {
+  fun titleKey(title: String, isAnime: Boolean, isNovel: Boolean = false): String {
     val normalized = DuplicateGrouper.baseTitle(title)
       .ifEmpty { DuplicateGrouper.normalize(title) }
       .lowercase(Locale.ROOT)
       .trim()
-    return (if (isAnime) "anime|" else "manga|") + normalized
+    val prefix = when (MediaType.of(isAnime, isNovel)) {
+      MediaType.ANIME -> "anime|"
+      MediaType.NOVEL -> "novel|"
+      MediaType.MANGA -> "manga|"
+    }
+    return prefix + normalized
   }
 
-  fun titleKey(item: LibraryItem): String = titleKey(item.title, item.sourceIsAnime)
+  fun titleKey(title: String, media: MediaType): String =
+    titleKey(title, media == MediaType.ANIME, media == MediaType.NOVEL)
+
+  fun titleKey(item: LibraryItem): String = titleKey(item.title, item.mediaType)
 }

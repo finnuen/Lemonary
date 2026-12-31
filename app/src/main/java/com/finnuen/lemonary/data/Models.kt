@@ -7,6 +7,23 @@ enum class FeedKind(val key: String, val label: String) {
   HISTORY("history", "History"),
 }
 
+/** A source's media category; the user-facing order is Manga, Anime, Novel. */
+enum class MediaType(val key: String, val label: String) {
+  MANGA("manga", "Manga"),
+  ANIME("anime", "Anime"),
+  NOVEL("novel", "Novel");
+
+  companion object {
+    fun of(isAnime: Boolean, isNovel: Boolean): MediaType = when {
+      isAnime -> ANIME
+      isNovel -> NOVEL
+      else -> MANGA
+    }
+
+    fun fromKey(key: String?): MediaType = entries.firstOrNull { it.key == key } ?: MANGA
+  }
+}
+
 data class Source(
   val id: Long,
   val name: String,
@@ -23,12 +40,16 @@ data class Source(
   val iconUrl: String? = null,
   /** True when the user marked this as an anime site; switches labels to Episode. */
   val isAnime: Boolean = false,
+  /** True when the user marked this as a novel site. */
+  val isNovel: Boolean = false,
   /**
    * Legacy flag from the old three-step setup. Kept in storage for old
    * databases; the Library link alone determines setup completion now.
    */
   val updatesSkipped: Boolean = false,
 ) {
+  val mediaType: MediaType get() = MediaType.of(isAnime, isNovel)
+
   fun urlFor(kind: FeedKind): String? = when (kind) {
     FeedKind.LIBRARY -> libraryUrl
     FeedKind.UPDATES -> updatesUrl
@@ -59,8 +80,11 @@ data class SourceDraft(
   val updatesUrl: String?,
   val historyUrl: String?,
   val isAnime: Boolean = false,
+  val isNovel: Boolean = false,
   val updatesSkipped: Boolean = false,
 ) {
+  val mediaType: MediaType get() = MediaType.of(isAnime, isNovel)
+
   fun urlFor(kind: FeedKind): String? = when (kind) {
     FeedKind.LIBRARY -> libraryUrl
     FeedKind.UPDATES -> updatesUrl
@@ -97,11 +121,14 @@ data class LibraryItem(
   val sourcePinned: Boolean = false,
   val sourceIconUrl: String = "",
   val sourceIsAnime: Boolean = false,
+  val sourceIsNovel: Boolean = false,
   /** Last time this title's stored Library chapter/episode label changed. */
   val progressChangedAt: Long = 0L,
   /** Display-only: newest matching History row time, used by "Recently read". */
   val lastReadAt: Long? = null,
-)
+) {
+  val mediaType: MediaType get() = MediaType.of(sourceIsAnime, sourceIsNovel)
+}
 
 data class UpdateItem(
   val id: Long = 0,
@@ -116,7 +143,10 @@ data class UpdateItem(
   val seenAt: Long? = null,
   val sourceName: String = "",
   val sourceIsAnime: Boolean = false,
-)
+  val sourceIsNovel: Boolean = false,
+) {
+  val mediaType: MediaType get() = MediaType.of(sourceIsAnime, sourceIsNovel)
+}
 
 data class HistoryItem(
   val id: Long = 0,
@@ -132,7 +162,10 @@ data class HistoryItem(
   val hidden: Boolean = false,
   val sourceName: String = "",
   val sourceIsAnime: Boolean = false,
-)
+  val sourceIsNovel: Boolean = false,
+) {
+  val mediaType: MediaType get() = MediaType.of(sourceIsAnime, sourceIsNovel)
+}
 
 /** A presentation group: one series, with one entry per source that has it. */
 data class SeriesGroup(

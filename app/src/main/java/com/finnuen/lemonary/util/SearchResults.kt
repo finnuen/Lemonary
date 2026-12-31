@@ -1,5 +1,6 @@
 package com.finnuen.lemonary.util
 
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.SearchResultItem
 
 /** Pure shaping for unified search results shown in Browse. */
@@ -14,14 +15,26 @@ object SearchResults {
     return out
   }
 
-  /** Manga first, then anime, matching the Browse site sections. */
-  fun splitByMedia(items: List<SearchResultItem>): Pair<List<SearchResultItem>, List<SearchResultItem>> {
+  /** One list per media section, in Browse order: Manga, Anime, Novel. */
+  data class MediaSections(
+    val manga: List<SearchResultItem>,
+    val anime: List<SearchResultItem>,
+    val novel: List<SearchResultItem>,
+  )
+
+  /** Split results into Manga, Anime and Novel sections for Browse. */
+  fun splitByMedia(items: List<SearchResultItem>): MediaSections {
     val manga = ArrayList<SearchResultItem>()
     val anime = ArrayList<SearchResultItem>()
+    val novel = ArrayList<SearchResultItem>()
     for (item in items) {
-      if (item.sourceIsAnime) anime.add(item) else manga.add(item)
+      when (item.mediaType) {
+        MediaType.MANGA -> manga.add(item)
+        MediaType.ANIME -> anime.add(item)
+        MediaType.NOVEL -> novel.add(item)
+      }
     }
-    return manga to anime
+    return MediaSections(manga, anime, novel)
   }
 
   /**

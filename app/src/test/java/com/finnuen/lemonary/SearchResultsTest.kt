@@ -6,20 +6,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SearchResultsTest {
-  private fun item(id: Int, anime: Boolean) = SearchResultItem(
-    sourceId = if (anime) 2 else 1,
-    sourceName = if (anime) "Example Anime" else "Example Manga",
+  private fun item(id: Int, anime: Boolean, novel: Boolean = false) = SearchResultItem(
+    sourceId = if (anime) 2 else if (novel) 3 else 1,
+    sourceName = if (anime) "Example Anime" else if (novel) "Example Novel" else "Example Manga",
     sourceIsAnime = anime,
+    sourceIsNovel = novel,
     title = "Title $id",
     url = "https://example.org/title/$id",
   )
 
   @Test
-  fun splitsMangaBeforeAnime() {
-    val items = listOf(item(1, true), item(2, false), item(3, true), item(4, false))
-    val (manga, anime) = SearchResults.splitByMedia(items)
-    assertEquals(listOf("Title 2", "Title 4"), manga.map { it.title })
-    assertEquals(listOf("Title 1", "Title 3"), anime.map { it.title })
+  fun splitsMangaThenAnimeThenNovel() {
+    val items = listOf(item(1, true), item(2, false), item(3, true), item(4, false), item(5, false, novel = true))
+    val sections = SearchResults.splitByMedia(items)
+    assertEquals(listOf("Title 2", "Title 4"), sections.manga.map { it.title })
+    assertEquals(listOf("Title 1", "Title 3"), sections.anime.map { it.title })
+    assertEquals(listOf("Title 5"), sections.novel.map { it.title })
   }
 
   @Test

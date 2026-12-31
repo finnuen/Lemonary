@@ -6,11 +6,14 @@ data class SearchResultItem(
   val sourceName: String,
   val sourceIconUrl: String? = null,
   val sourceIsAnime: Boolean = false,
+  val sourceIsNovel: Boolean = false,
   val title: String,
   val url: String,
   val cover: String = "",
   val subtitle: String = "",
-)
+) {
+  val mediaType: MediaType get() = MediaType.of(sourceIsAnime, sourceIsNovel)
+}
 
 /** One source whose own search page could not be read; the UI offers its main page. */
 data class SearchFailure(

@@ -97,6 +97,7 @@ import com.finnuen.lemonary.data.LibraryGrouping
 import com.finnuen.lemonary.data.LibraryMediaFilter
 import com.finnuen.lemonary.data.LibraryMediaSeparation
 import com.finnuen.lemonary.data.LibrarySort
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.SeriesGroup
 import com.finnuen.lemonary.data.Source
 import com.finnuen.lemonary.ui.theme.Ink
@@ -203,15 +204,17 @@ fun LibraryScreen(
   val activeFilter = settings.libraryFilter
   val excludedSites = when (activeFilter) {
     LibraryMediaFilter.ALL -> settings.excludedAllSites
-    LibraryMediaFilter.ANIME -> settings.excludedAnimeSites
     LibraryMediaFilter.MANGA -> settings.excludedMangaSites
+    LibraryMediaFilter.ANIME -> settings.excludedAnimeSites
+    LibraryMediaFilter.NOVEL -> settings.excludedNovelSites
   }
-  fun entryMatches(sourceId: Long, isAnime: Boolean): Boolean {
+  fun entryMatches(sourceId: Long, media: MediaType): Boolean {
     if (sourceId in excludedSites) return false
     return when (activeFilter) {
       LibraryMediaFilter.ALL -> true
-      LibraryMediaFilter.ANIME -> isAnime
-      LibraryMediaFilter.MANGA -> !isAnime
+      LibraryMediaFilter.MANGA -> media == MediaType.MANGA
+      LibraryMediaFilter.ANIME -> media == MediaType.ANIME
+      LibraryMediaFilter.NOVEL -> media == MediaType.NOVEL
     }
   }
   val activeGroupFilter = settings.libraryGroupFilter
@@ -234,6 +237,7 @@ fun LibraryScreen(
     settings.excludedAllSites,
     settings.excludedAnimeSites,
     settings.excludedMangaSites,
+    settings.excludedNovelSites,
     settings.librarySort,
     settings.librarySortDescending,
     settings.libraryMediaSeparation,
@@ -243,7 +247,7 @@ fun LibraryScreen(
   ) {
     val q = query.trim()
     val filtered = state.groups.filter { group ->
-      val filterOk = group.entries.any { entryMatches(it.sourceId, it.sourceIsAnime) }
+      val filterOk = group.entries.any { entryMatches(it.sourceId, it.mediaType) }
       val queryOk = q.isEmpty() || group.entries.any { it.title.contains(q, ignoreCase = true) }
       val finishedOk = !settings.hideFinished || group.entries.any { !ChapterText.isFinished(it.subtitle) }
       val groupOk = when (activeGroupFilter) {
@@ -585,13 +589,15 @@ fun LibraryScreen(
                 val selected = settings.libraryFilter == filter
                 val sites = when (filter) {
                   LibraryMediaFilter.ALL -> availableSources
-                  LibraryMediaFilter.ANIME -> availableSources.filter { it.isAnime }
-                  LibraryMediaFilter.MANGA -> availableSources.filterNot { it.isAnime }
+                  LibraryMediaFilter.MANGA -> availableSources.filter { it.mediaType == MediaType.MANGA }
+                  LibraryMediaFilter.ANIME -> availableSources.filter { it.mediaType == MediaType.ANIME }
+                  LibraryMediaFilter.NOVEL -> availableSources.filter { it.mediaType == MediaType.NOVEL }
                 }
                 val excluded = when (filter) {
                   LibraryMediaFilter.ALL -> settings.excludedAllSites
-                  LibraryMediaFilter.ANIME -> settings.excludedAnimeSites
                   LibraryMediaFilter.MANGA -> settings.excludedMangaSites
+                  LibraryMediaFilter.ANIME -> settings.excludedAnimeSites
+                  LibraryMediaFilter.NOVEL -> settings.excludedNovelSites
                 }
                 Box(Modifier.weight(1f)) {
                   Surface(
@@ -776,7 +782,7 @@ fun LibraryScreen(
               }
               Spacer(Modifier.width(8.dp))
               Text(
-                text = "Separate manga and anime",
+                text = "Separate Manga, Anime and Novel",
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (separationActive) Lavender else TextMain,

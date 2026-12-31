@@ -31,8 +31,9 @@ enum class LibraryDisplayMode(val key: String, val label: String) {
 
 enum class LibraryMediaFilter(val key: String, val label: String) {
   ALL("all", "All"),
+  MANGA("manga", "Manga"),
   ANIME("anime", "Anime"),
-  MANGA("manga", "Manga");
+  NOVEL("novel", "Novel");
 
   companion object {
     fun fromKey(key: String?): LibraryMediaFilter = entries.firstOrNull { it.key == key } ?: ALL
@@ -63,6 +64,7 @@ data class AppSettings(
   val excludedAllSites: Set<Long> = emptySet(),
   val excludedAnimeSites: Set<Long> = emptySet(),
   val excludedMangaSites: Set<Long> = emptySet(),
+  val excludedNovelSites: Set<Long> = emptySet(),
   val adBlockEnabled: Boolean = true,
   val dnsProvider: String = DnsSettings.SYSTEM,
   val customDnsServers: List<String> = emptyList(),
@@ -119,6 +121,7 @@ class SettingsStore(context: Context) {
     excludedAllSites = readIds(KEY_EXCLUDED_ALL),
     excludedAnimeSites = readIds(KEY_EXCLUDED_ANIME),
     excludedMangaSites = readIds(KEY_EXCLUDED_MANGA),
+    excludedNovelSites = readIds(KEY_EXCLUDED_NOVEL),
     adBlockEnabled = prefs.getBoolean(KEY_ADBLOCK, true),
     dnsProvider = prefs.getString(KEY_DNS_PROVIDER, DnsSettings.SYSTEM)
       ?.takeIf { it.isNotBlank() } ?: DnsSettings.SYSTEM,
@@ -166,6 +169,7 @@ class SettingsStore(context: Context) {
         .putStringSet(KEY_EXCLUDED_ALL, next.excludedAllSites.map { it.toString() }.toSet())
         .putStringSet(KEY_EXCLUDED_ANIME, next.excludedAnimeSites.map { it.toString() }.toSet())
         .putStringSet(KEY_EXCLUDED_MANGA, next.excludedMangaSites.map { it.toString() }.toSet())
+        .putStringSet(KEY_EXCLUDED_NOVEL, next.excludedNovelSites.map { it.toString() }.toSet())
         .putBoolean(KEY_ADBLOCK, next.adBlockEnabled)
         .putString(KEY_DNS_PROVIDER, next.dnsProvider)
         .putString(KEY_DNS_CUSTOM, next.customDnsServers.joinToString("\n"))
@@ -215,6 +219,7 @@ class SettingsStore(context: Context) {
     private const val KEY_EXCLUDED_ALL = "library_excluded_all"
     private const val KEY_EXCLUDED_ANIME = "library_excluded_anime"
     private const val KEY_EXCLUDED_MANGA = "library_excluded_manga"
+    private const val KEY_EXCLUDED_NOVEL = "library_excluded_novel"
     private const val KEY_ADBLOCK = "adblock_enabled"
     private const val KEY_DNS_PROVIDER = "dns_provider"
     private const val KEY_DNS_CUSTOM = "dns_custom_servers"

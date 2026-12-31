@@ -3,6 +3,7 @@ package com.finnuen.lemonary.util
 import com.finnuen.lemonary.data.DuplicateGrouper
 import com.finnuen.lemonary.data.LibraryMediaSeparation
 import com.finnuen.lemonary.data.LibrarySort
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.SeriesGroup
 
 /** Pure ordering for Library groups: title, recently updated/read, unread count. */
@@ -30,8 +31,16 @@ object LibraryOrder {
       val primary = group.primary
       val media = when (separation) {
         LibraryMediaSeparation.OFF -> 0
-        LibraryMediaSeparation.MANGA_FIRST -> if (primary.sourceIsAnime) 1 else 0
-        LibraryMediaSeparation.ANIME_FIRST -> if (primary.sourceIsAnime) 0 else 1
+        LibraryMediaSeparation.MANGA_FIRST -> when (primary.mediaType) {
+          MediaType.MANGA -> 0
+          MediaType.ANIME -> 1
+          MediaType.NOVEL -> 2
+        }
+        LibraryMediaSeparation.ANIME_FIRST -> when (primary.mediaType) {
+          MediaType.ANIME -> 0
+          MediaType.MANGA -> 1
+          MediaType.NOVEL -> 2
+        }
       }
       val metric = when (sort) {
         LibrarySort.UPDATED -> group.entries.maxOf { it.progressChangedAt }

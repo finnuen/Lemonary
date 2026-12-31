@@ -115,7 +115,7 @@ fun UpdatesScreen(
   val visible = remember(state.updates, activeFilter, query) {
     val q = query.trim()
     state.updates.filter { item ->
-      activeFilter.matches(item.sourceId, item.sourceIsAnime) &&
+      activeFilter.matches(item.sourceId, item.mediaType) &&
         (q.isEmpty() || item.title.contains(q, ignoreCase = true) ||
           item.subtitle.contains(q, ignoreCase = true) || item.sourceName.contains(q, ignoreCase = true))
     }

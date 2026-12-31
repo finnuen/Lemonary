@@ -21,19 +21,19 @@ class AppRepository(private val db: LemonaryDatabase) {
     val readable = db.readableDatabase
     val sources = readable.rawQuery(
       "SELECT id, name, home_url, library_url, updates_url, history_url, pinned, created_at, " +
-        "last_sync_at, needs_login, last_error, last_info, icon_url, is_video, updates_skipped FROM sources " +
+        "last_sync_at, needs_login, last_error, last_info, icon_url, is_video, is_novel, updates_skipped FROM sources " +
         "ORDER BY pinned DESC, name COLLATE NOCASE ASC",
       null,
     ).use { c -> buildList { while (c.moveToNext()) add(c.toSource()) } }
     val rawLibrary = readable.rawQuery(
       "SELECT li.id, li.source_id, li.item_key, li.title, li.url, li.cover, li.subtitle, li.meta, " +
-        "li.first_seen_at, li.last_seen_at, s.name, s.pinned, s.icon_url, s.is_video, li.progress_changed_at " +
+        "li.first_seen_at, li.last_seen_at, s.name, s.pinned, s.icon_url, s.is_video, s.is_novel, li.progress_changed_at " +
         "FROM library_items li JOIN sources s ON s.id = li.source_id ORDER BY li.title COLLATE NOCASE ASC",
       null,
     ).use { c -> buildList { while (c.moveToNext()) add(c.toLibraryItem()) } }
     val updates = readable.rawQuery(
       "SELECT ui.id, ui.source_id, ui.item_key, ui.title, ui.url, ui.cover, ui.subtitle, ui.meta, " +
-        "ui.first_seen_at, ui.seen_at, s.name, s.is_video FROM update_items ui " +
+        "ui.first_seen_at, ui.seen_at, s.name, s.is_video, s.is_novel FROM update_items ui " +
         "JOIN sources s ON s.id = ui.source_id ORDER BY ui.first_seen_at DESC, ui.id DESC LIMIT 500",
       null,
     ).use { c -> buildList { while (c.moveToNext()) add(c.toUpdateItem()) } }
@@ -41,7 +41,7 @@ class AppRepository(private val db: LemonaryDatabase) {
     // "Recently read" sort; hidden rows still stay out of the History tab.
     val allHistory = readable.rawQuery(
       "SELECT hi.id, hi.source_id, hi.item_key, hi.title, hi.url, hi.cover, hi.subtitle, hi.meta, " +
-        "hi.occurred_at, hi.last_seen_at, hi.hidden, s.name, s.is_video FROM history_items hi " +
+        "hi.occurred_at, hi.last_seen_at, hi.hidden, s.name, s.is_video, s.is_novel FROM history_items hi " +
         "JOIN sources s ON s.id = hi.source_id ORDER BY hi.occurred_at DESC, hi.id DESC LIMIT 2000",
       null,
     ).use { c -> buildList { while (c.moveToNext()) add(c.toHistoryItem()) } }
@@ -104,6 +104,7 @@ class AppRepository(private val db: LemonaryDatabase) {
       "updates_url" to draft.updatesUrl?.trim()?.takeIf { it.isNotEmpty() },
       "history_url" to draft.historyUrl?.trim()?.takeIf { it.isNotEmpty() },
       "is_video" to draft.isAnime,
+      "is_novel" to draft.isNovel,
       "updates_skipped" to draft.updatesSkipped,
       "created_at" to now,
     )
@@ -129,6 +130,7 @@ class AppRepository(private val db: LemonaryDatabase) {
       "updates_url" to newUpdates,
       "history_url" to newHistory,
       "is_video" to draft.isAnime,
+      "is_novel" to draft.isNovel,
       "updates_skipped" to draft.updatesSkipped,
     )
     if (clearIcon) values.putNull("icon_url")
@@ -732,7 +734,7 @@ class AppRepository(private val db: LemonaryDatabase) {
 
   fun exportSources(): List<BackupSource> = db.readableDatabase.rawQuery(
     "SELECT id, name, home_url, library_url, updates_url, history_url, pinned, created_at, " +
-      "last_sync_at, needs_login, last_error, last_info, icon_url, is_video, updates_skipped " +
+      "last_sync_at, needs_login, last_error, last_info, icon_url, is_video, is_novel, updates_skipped " +
       "FROM sources ORDER BY id",
     null,
   ).use { c ->
@@ -754,7 +756,8 @@ class AppRepository(private val db: LemonaryDatabase) {
             lastInfo = c.getStringOrNull(11),
             iconUrl = c.getStringOrNull(12),
             isVideo = c.getInt(13) != 0,
-            updatesSkipped = c.getInt(14) != 0,
+            isNovel = c.getInt(14) != 0,
+            updatesSkipped = c.getInt(15) != 0,
           ),
         )
       }
@@ -921,6 +924,7 @@ class AppRepository(private val db: LemonaryDatabase) {
             "last_info" to s.lastInfo,
             "icon_url" to s.iconUrl,
             "is_video" to s.isVideo,
+            "is_novel" to s.isNovel,
             "updates_skipped" to s.updatesSkipped,
           ),
         )
@@ -1005,9 +1009,9 @@ class AppRepository(private val db: LemonaryDatabase) {
           db.contentValuesOf("id" to group.id, "name" to group.name, "created_at" to group.createdAt),
         )
       }
-      val sourceMedia = file.sources.associate { it.id to it.isVideo }
+      val sourceMedia = file.sources.associate { it.id to MediaType.of(it.isVideo, it.isNovel) }
       val entriesByTitleKey = file.library.groupBy { item ->
-        LibraryGrouping.titleKey(item.title, sourceMedia[item.sourceId] ?: false)
+        LibraryGrouping.titleKey(item.title, sourceMedia[item.sourceId] ?: MediaType.MANGA)
       }.mapValues { (_, items) -> items.map { it.sourceId to it.itemKey } }
       for (item in file.libraryGroupItems) {
         val pairs = if (item.titleKey.isNotBlank()) {
@@ -1082,6 +1086,7 @@ class AppRepository(private val db: LemonaryDatabase) {
               "updates_url" to s.updatesUrl,
               "history_url" to s.historyUrl,
               "is_video" to s.isVideo,
+              "is_novel" to s.isNovel,
               "updates_skipped" to s.updatesSkipped,
             ),
             "id = ?",
@@ -1115,6 +1120,7 @@ class AppRepository(private val db: LemonaryDatabase) {
             "last_info" to s.lastInfo,
             "icon_url" to s.iconUrl,
             "is_video" to s.isVideo,
+            "is_novel" to s.isNovel,
             "updates_skipped" to s.updatesSkipped,
           )
           val idUsed = write.rawQuery(
@@ -1297,9 +1303,9 @@ class AppRepository(private val db: LemonaryDatabase) {
           existingGroups[nameKey] = newId
         }
       }
-      val sourceMedia = file.sources.associate { it.id to it.isVideo }
+      val sourceMedia = file.sources.associate { it.id to MediaType.of(it.isVideo, it.isNovel) }
       val entriesByTitleKey = file.library.groupBy { item ->
-        LibraryGrouping.titleKey(item.title, sourceMedia[item.sourceId] ?: false)
+        LibraryGrouping.titleKey(item.title, sourceMedia[item.sourceId] ?: MediaType.MANGA)
       }.mapValues { (_, items) -> items.map { it.sourceId to it.itemKey } }
       for (item in file.libraryGroupItems) {
         val gid = groupMap[item.groupId] ?: continue
@@ -1368,11 +1374,13 @@ class AppRepository(private val db: LemonaryDatabase) {
     lastInfo = getStringOrNull(11),
     iconUrl = getStringOrNull(12),
     isAnime = getInt(13) != 0,
-    updatesSkipped = getInt(14) != 0,
+    isNovel = getInt(14) != 0,
+    updatesSkipped = getInt(15) != 0,
   )
 
   private fun Cursor.toLibraryItem(): LibraryItem {
     val isAnime = getInt(13) != 0
+    val isNovel = getInt(14) != 0
     return LibraryItem(
       id = getLong(0),
       sourceId = getLong(1),
@@ -1388,13 +1396,15 @@ class AppRepository(private val db: LemonaryDatabase) {
       sourcePinned = getInt(11) != 0,
       sourceIconUrl = getStringOrNull(12).orEmpty(),
       sourceIsAnime = isAnime,
-      progressChangedAt = getLong(14),
+      sourceIsNovel = isNovel,
+      progressChangedAt = getLong(15),
     )
   }
 
   private fun Cursor.toUpdateItem(): UpdateItem {
-    // Updates columns: ... seen_at(9), s.name(10), s.is_video(11).
+    // Updates columns: ... seen_at(9), s.name(10), s.is_video(11), s.is_novel(12).
     val isAnime = getInt(11) != 0
+    val isNovel = getInt(12) != 0
     return UpdateItem(
       id = getLong(0),
       sourceId = getLong(1),
@@ -1408,11 +1418,13 @@ class AppRepository(private val db: LemonaryDatabase) {
       seenAt = getLongOrNull(9),
       sourceName = getString(10),
       sourceIsAnime = isAnime,
+      sourceIsNovel = isNovel,
     )
   }
 
   private fun Cursor.toHistoryItem(): HistoryItem {
     val isAnime = getInt(12) != 0
+    val isNovel = getInt(13) != 0
     return HistoryItem(
       id = getLong(0),
       sourceId = getLong(1),
@@ -1427,6 +1439,7 @@ class AppRepository(private val db: LemonaryDatabase) {
       hidden = getInt(10) != 0,
       sourceName = getString(11),
       sourceIsAnime = isAnime,
+      sourceIsNovel = isNovel,
     )
   }
 

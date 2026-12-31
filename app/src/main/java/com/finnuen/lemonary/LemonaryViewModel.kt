@@ -376,8 +376,9 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
       fun toggle(set: Set<Long>): Set<Long> = if (sourceId in set) set - sourceId else set + sourceId
       when (filter) {
         LibraryMediaFilter.ALL -> s.copy(excludedAllSites = toggle(s.excludedAllSites))
-        LibraryMediaFilter.ANIME -> s.copy(excludedAnimeSites = toggle(s.excludedAnimeSites))
         LibraryMediaFilter.MANGA -> s.copy(excludedMangaSites = toggle(s.excludedMangaSites))
+        LibraryMediaFilter.ANIME -> s.copy(excludedAnimeSites = toggle(s.excludedAnimeSites))
+        LibraryMediaFilter.NOVEL -> s.copy(excludedNovelSites = toggle(s.excludedNovelSites))
       }
     }
   }
@@ -448,6 +449,7 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
       updatesUrl = if (kind == FeedKind.UPDATES) url else source.updatesUrl,
       historyUrl = if (kind == FeedKind.HISTORY) url else source.historyUrl,
       isAnime = source.isAnime,
+      isNovel = source.isNovel,
       updatesSkipped = if (kind == FeedKind.UPDATES) false else source.updatesSkipped,
     )
     val complete = !draft.libraryUrl.isNullOrBlank()
@@ -842,6 +844,7 @@ class LemonaryViewModel(app: Application) : AndroidViewModel(app) {
                       sourceName = source.name,
                       sourceIconUrl = source.iconUrl,
                       sourceIsAnime = source.isAnime,
+                      sourceIsNovel = source.isNovel,
                       title = item.title,
                       url = item.url.ifBlank { source.homeUrl },
                       cover = item.cover,

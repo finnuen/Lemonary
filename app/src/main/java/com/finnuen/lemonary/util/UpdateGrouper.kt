@@ -41,6 +41,6 @@ object UpdateGrouper {
   fun keyOf(item: UpdateItem): String {
     val title = DuplicateGrouper.normalize(item.title)
     val progress = DuplicateGrouper.normalize(ChapterText.formatProgress(item.subtitle, item.sourceIsAnime))
-    return "$title|${item.sourceIsAnime}|$progress"
+    return "$title|${item.mediaType.key}|$progress"
   }
 }

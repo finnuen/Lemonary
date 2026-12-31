@@ -79,6 +79,7 @@ import com.finnuen.lemonary.data.AppSettings
 import com.finnuen.lemonary.data.FeedKind
 import com.finnuen.lemonary.data.LibraryDisplayMode
 import com.finnuen.lemonary.data.LibraryItem
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.SearchFailure
 import com.finnuen.lemonary.data.SearchResultItem
 import com.finnuen.lemonary.data.SeriesGroup
@@ -148,10 +149,11 @@ fun BrowseScreen(
         source.libraryUrl.orEmpty().contains(q, ignoreCase = true)
     }
   }
-  val manga = remember(filteredSources) { filteredSources.filterNot { it.isAnime } }
-  val anime = remember(filteredSources) { filteredSources.filter { it.isAnime } }
-  val orderedSources = remember(manga, anime) { manga + anime }
-  val lazyToRow = remember(manga, anime) {
+  val manga = remember(filteredSources) { filteredSources.filter { it.mediaType == MediaType.MANGA } }
+  val anime = remember(filteredSources) { filteredSources.filter { it.mediaType == MediaType.ANIME } }
+  val novel = remember(filteredSources) { filteredSources.filter { it.mediaType == MediaType.NOVEL } }
+  val orderedSources = remember(manga, anime, novel) { manga + anime + novel }
+  val lazyToRow = remember(manga, anime, novel) {
     HashMap<Int, Int>().apply {
       var lazyIndex = 0
       var row = 0
@@ -162,6 +164,10 @@ fun BrowseScreen(
       if (anime.isNotEmpty()) {
         lazyIndex++
         for (source in anime) put(lazyIndex++, row++)
+      }
+      if (novel.isNotEmpty()) {
+        lazyIndex++
+        for (source in novel) put(lazyIndex++, row++)
       }
     }
   }
@@ -354,6 +360,28 @@ fun BrowseScreen(
                 )
               }
             }
+            if (novel.isNotEmpty()) {
+              item(key = "header-novel") { BrowseSectionHeader("Novel") }
+              items(novel, key = { "n-${it.id}" }) { source ->
+                SourceRow(
+                  source = source,
+                  libraryCount = libraryCounts[source.id] ?: 0,
+                  updateCount = updateCounts[source.id] ?: 0,
+                  historyCount = historyCounts[source.id] ?: 0,
+                  feedOutcomes = latestOutcomes[source.id].orEmpty(),
+                  onOpen = { onOpenSource(source) },
+                  onSync = { onSyncSource(source) },
+                  onRetryFeed = { kind -> onRetryFeed(source.id, kind) },
+                  onEdit = { onEditSource(source) },
+                  onTogglePin = { onTogglePin(source) },
+                  onDelete = { onDeleteSource(source) },
+                  onClearLists = { onClearLists(source) },
+                  syncEnabled = !syncState.isSyncing,
+                  selectMode = selectMode,
+                  selected = source.id in selectedIds,
+                )
+              }
+            }
             item(key = "browse-hint") {
               Text(
                 text = "Tap a site to open it in Lemonary's browser and sign in on its own page. A site marked Needs library link just needs its Library page added. The menu lets you sync, edit links, clear the Updates list or remove the site; failed feeds show a Retry button here.",
@@ -463,16 +491,14 @@ private fun BrowseSearchResults(
   val cols = columns.coerceIn(2, 4)
   val gridState = rememberLazyGridState()
   val horizontalSpacing = if (cols >= 4) 8.dp else 10.dp
-  val verticalSpacing = if (displayMode == LibraryDisplayMode.STANDARD) {
-    if (cols >= 4) 14.dp else 18.dp
-  } else {
-    horizontalSpacing
-  }
-  val (mangaRaw, animeRaw) = remember(searchState.results) { SearchResults.splitByMedia(searchState.results) }
-  val manga = remember(mangaRaw) { SearchResults.blendBySource(mangaRaw) }
-  val anime = remember(animeRaw) { SearchResults.blendBySource(animeRaw) }
+  val verticalSpacing = horizontalSpacing
+  val mediaSections = remember(searchState.results) { SearchResults.splitByMedia(searchState.results) }
+  val manga = remember(mediaSections.manga) { SearchResults.blendBySource(mediaSections.manga) }
+  val anime = remember(mediaSections.anime) { SearchResults.blendBySource(mediaSections.anime) }
+  val novel = remember(mediaSections.novel) { SearchResults.blendBySource(mediaSections.novel) }
   var mangaExpanded by remember(searchState.query) { mutableStateOf(false) }
   var animeExpanded by remember(searchState.query) { mutableStateOf(false) }
+  var novelExpanded by remember(searchState.query) { mutableStateOf(false) }
 
   if (searchState.results.isEmpty() && searchState.failures.isEmpty() && !searchState.running) {
     EmptyState(
@@ -538,6 +564,22 @@ private fun BrowseSearchResults(
         }
       }
     }
+    if (novel.isNotEmpty()) {
+      item(key = "search-novel-header", span = { GridItemSpan(maxLineSpan) }) {
+        BrowseSectionHeader("Novel")
+      }
+      val shown = SearchResults.visibleCount(novel.size, cols, novelExpanded)
+      gridItems(novel.take(shown), key = { "sn-${it.sourceId}-${it.url}-${it.title}" }) { result ->
+        SearchResultCard(result, cols, displayMode, hideIndicator) {
+          onOpenResult(result.sourceId, result.url)
+        }
+      }
+      if (novel.size > shown) {
+        item(key = "search-novel-more", span = { GridItemSpan(maxLineSpan) }) {
+          MoreResultsButton { novelExpanded = true }
+        }
+      }
+    }
     if (searchState.failures.isNotEmpty()) {
       item(key = "search-failures-header", span = { GridItemSpan(maxLineSpan) }) {
         BrowseSectionHeader("Couldn't search")
@@ -569,6 +611,7 @@ private fun SearchResultCard(
     sourceName = result.sourceName,
     sourceIconUrl = result.sourceIconUrl.orEmpty(),
     sourceIsAnime = result.sourceIsAnime,
+    sourceIsNovel = result.sourceIsNovel,
   )
   val group = SeriesGroup("search-${result.sourceId}-${result.url}-${result.title}", listOf(item))
   Box(Modifier.fillMaxWidth().clickable(onClick = onClick)) {

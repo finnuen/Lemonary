@@ -43,9 +43,9 @@ object DuplicateGrouper {
 
   fun looksSame(a: LibraryItem, b: LibraryItem): Boolean {
     if (a.sourceId == b.sourceId) return false
-    // A manga entry and an anime entry never represent the same item, even when
-    // the title is identical (Chapter 1 / 176 is not Episode 1 / 176).
-    if (a.sourceIsAnime != b.sourceIsAnime) return false
+    // Different media categories (Manga, Anime, Novel) never represent the same item,
+    // even when the title is identical (Chapter 1 / 176 is not Episode 1 / 176).
+    if (a.mediaType != b.mediaType) return false
     return looksSameNormalized(normalize(a.title), baseTitle(a.title), normalize(b.title), baseTitle(b.title))
   }
 
@@ -136,7 +136,7 @@ object DuplicateGrouper {
         for (j in i + 1 until entries.size) {
           val b = entries[j]
           if (a.sourceId == b.sourceId) continue
-          if (a.sourceIsAnime != b.sourceIsAnime) continue
+          if (a.mediaType != b.mediaType) continue
           val key = if (entryKeys[i] <= entryKeys[j]) "${entryKeys[i]}|${entryKeys[j]}" else "${entryKeys[j]}|${entryKeys[i]}"
           if (key in ignoredPairs) continue
           if (!looksSameNormalized(na, ba, normalized[j], baseTitles[j])) continue

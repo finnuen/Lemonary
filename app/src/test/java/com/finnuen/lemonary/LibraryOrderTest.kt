@@ -3,6 +3,7 @@ package com.finnuen.lemonary
 import com.finnuen.lemonary.data.LibraryItem
 import com.finnuen.lemonary.data.LibraryMediaSeparation
 import com.finnuen.lemonary.data.LibrarySort
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.SeriesGroup
 import com.finnuen.lemonary.util.LibraryOrder
 import org.junit.Assert.assertEquals
@@ -46,22 +47,30 @@ class LibraryOrderTest {
 
   @Test
   fun separatesMangaFirstOrAnimeFirstAlongsideActiveSort() {
-    fun withMedia(id: Long, title: String, anime: Boolean, subtitle: String): SeriesGroup {
-      val item = LibraryItem(id = id, sourceId = 1, title = title, sourceIsAnime = anime, subtitle = subtitle)
+    fun withMedia(id: Long, title: String, media: MediaType, subtitle: String): SeriesGroup {
+      val item = LibraryItem(
+        id = id,
+        sourceId = 1,
+        title = title,
+        sourceIsAnime = media == MediaType.ANIME,
+        sourceIsNovel = media == MediaType.NOVEL,
+        subtitle = subtitle,
+      )
       return SeriesGroup("g$id", listOf(item))
     }
     val groups = listOf(
-      withMedia(1, "Manga A", anime = false, subtitle = "Chapter 1 / 5"),
-      withMedia(2, "Anime A", anime = true, subtitle = "Episode 1 / 10"),
-      withMedia(3, "Manga B", anime = false, subtitle = "Chapter 1 / 2"),
-      withMedia(4, "Anime B", anime = true, subtitle = "Episode 1 / 3"),
+      withMedia(1, "Manga A", MediaType.MANGA, "Chapter 1 / 5"),
+      withMedia(2, "Anime A", MediaType.ANIME, "Episode 1 / 10"),
+      withMedia(3, "Manga B", MediaType.MANGA, "Chapter 1 / 2"),
+      withMedia(4, "Anime B", MediaType.ANIME, "Episode 1 / 3"),
+      withMedia(5, "Novel A", MediaType.NOVEL, "Chapter 1 / 20"),
     )
     val mangaFirst = LibraryOrder.sort(groups, LibrarySort.UNREAD, descending = true, separation = LibraryMediaSeparation.MANGA_FIRST)
-    assertEquals(listOf("Manga A", "Manga B", "Anime A", "Anime B"), mangaFirst.map { it.primary.title })
+    assertEquals(listOf("Manga A", "Manga B", "Anime A", "Anime B", "Novel A"), mangaFirst.map { it.primary.title })
     val animeFirst = LibraryOrder.sort(groups, LibrarySort.UNREAD, descending = true, separation = LibraryMediaSeparation.ANIME_FIRST)
-    assertEquals(listOf("Anime A", "Anime B", "Manga A", "Manga B"), animeFirst.map { it.primary.title })
+    assertEquals(listOf("Anime A", "Anime B", "Manga A", "Manga B", "Novel A"), animeFirst.map { it.primary.title })
     val off = LibraryOrder.sort(groups, LibrarySort.UNREAD, descending = true, separation = LibraryMediaSeparation.OFF)
-    assertEquals(listOf("Anime A", "Manga A", "Anime B", "Manga B"), off.map { it.primary.title })
+    assertEquals(listOf("Novel A", "Anime A", "Manga A", "Anime B", "Manga B"), off.map { it.primary.title })
   }
 
   @Test

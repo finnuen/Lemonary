@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,8 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,10 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.Source
 import com.finnuen.lemonary.data.SourceDraft
 import com.finnuen.lemonary.ui.theme.ErrorRed
@@ -57,6 +60,7 @@ import com.finnuen.lemonary.ui.theme.InkCard
 import com.finnuen.lemonary.ui.theme.InkOutline
 import com.finnuen.lemonary.ui.theme.InkRaised
 import com.finnuen.lemonary.ui.theme.Lavender
+import com.finnuen.lemonary.ui.theme.LavenderSoft
 import com.finnuen.lemonary.ui.theme.OnLavender
 import com.finnuen.lemonary.ui.theme.TextMain
 import com.finnuen.lemonary.ui.theme.TextMuted
@@ -83,7 +87,7 @@ fun SourceEditorSheet(
   var name by remember { mutableStateOf(editing?.name.orEmpty()) }
   var home by remember { mutableStateOf(editing?.homeUrl.orEmpty()) }
   var library by remember { mutableStateOf(editing?.libraryUrl.orEmpty()) }
-  var isAnime by remember { mutableStateOf(editing?.isAnime ?: false) }
+  var category by remember { mutableStateOf(editing?.mediaType ?: MediaType.MANGA) }
   var errors by remember { mutableStateOf(SourceFormErrors()) }
 
   fun save() {
@@ -123,7 +127,8 @@ fun SourceEditorSheet(
         libraryUrl = libraryUrl,
         updatesUrl = preservedUpdates,
         historyUrl = preservedHistory,
-        isAnime = isAnime,
+        isAnime = category == MediaType.ANIME,
+        isNovel = category == MediaType.NOVEL,
         updatesSkipped = preservedUpdates == null,
       ),
     )
@@ -216,34 +221,43 @@ fun SourceEditorSheet(
           Spacer(Modifier.height(12.dp))
         }
 
-        // Anime website flag: switches wording to Episode, the cover badge to a
-        // play icon, and keeps this site out of manga duplicate groups.
+        Text(
+          text = "CATEGORY",
+          style = MaterialTheme.typography.labelSmall,
+          color = TextMuted,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(8.dp))
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(InkCard)
-            .clickable { isAnime = !isAnime }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
+            .selectableGroup(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Checkbox(
-            checked = isAnime,
-            onCheckedChange = null,
-            colors = CheckboxDefaults.colors(
-              checkedColor = Lavender,
-              checkmarkColor = OnLavender,
-              uncheckedColor = TextMuted,
-            ),
-          )
-          Spacer(Modifier.width(8.dp))
-          Column(Modifier.weight(1f)) {
-            Text("Anime website", style = MaterialTheme.typography.titleSmall, color = TextMain)
-            Text(
-              "Uses Episode instead of Chapter, a play icon and anime filters.",
-              style = MaterialTheme.typography.labelSmall,
-              color = TextMuted,
-            )
+          MediaType.entries.forEach { type ->
+            val selected = category == type
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (selected) LavenderSoft else InkCard,
+              border = BorderStroke(1.dp, if (selected) Lavender else InkOutline),
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .selectable(
+                  selected = selected,
+                  role = Role.RadioButton,
+                  onClick = { category = type },
+                ),
+            ) {
+              Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Text(
+                  text = type.label,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = if (selected) Lavender else TextMain,
+                  fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                )
+              }
+            }
           }
         }
         Spacer(Modifier.height(14.dp))

@@ -12,7 +12,7 @@ class LemonaryDatabase(
   context.applicationContext,
   dbName,
   null,
-  11,
+  12,
 ) {
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
@@ -32,6 +32,7 @@ class LemonaryDatabase(
         last_info TEXT,
         icon_url TEXT,
         is_video INTEGER NOT NULL DEFAULT 0,
+        is_novel INTEGER NOT NULL DEFAULT 0,
         updates_skipped INTEGER NOT NULL DEFAULT 0
       )
       """.trimIndent(),
@@ -279,6 +280,11 @@ class LemonaryDatabase(
         }
       }
       db.execSQL("DROP TABLE IF EXISTS library_group_titles")
+    }
+    if (oldVersion < 12) {
+      // A site is Manga by default, Anime when is_video is set, or Novel when
+      // is_novel is set. Existing sources keep their anime/manga category.
+      db.execSQL("ALTER TABLE sources ADD COLUMN is_novel INTEGER NOT NULL DEFAULT 0")
     }
   }
 

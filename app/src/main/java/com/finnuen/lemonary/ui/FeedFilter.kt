@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.finnuen.lemonary.data.MediaType
 import com.finnuen.lemonary.data.Source
 import com.finnuen.lemonary.ui.theme.InkRaised
 import com.finnuen.lemonary.ui.theme.Lavender
@@ -33,14 +35,16 @@ import com.finnuen.lemonary.ui.theme.TextMuted
 /** The media-aware filter used by Library, Updates and History. */
 sealed interface FeedFilter {
   data object All : FeedFilter
-  data object Anime : FeedFilter
   data object Manga : FeedFilter
+  data object Anime : FeedFilter
+  data object Novel : FeedFilter
   data class Site(val id: Long) : FeedFilter
 
-  fun matches(sourceId: Long, sourceIsAnime: Boolean): Boolean = when (this) {
+  fun matches(sourceId: Long, media: MediaType): Boolean = when (this) {
     All -> true
-    Anime -> sourceIsAnime
-    Manga -> !sourceIsAnime
+    Manga -> media == MediaType.MANGA
+    Anime -> media == MediaType.ANIME
+    Novel -> media == MediaType.NOVEL
     is Site -> id == sourceId
   }
 
@@ -48,8 +52,9 @@ sealed interface FeedFilter {
   fun resolvedAgainst(sources: List<Source>): FeedFilter {
     val valid = when (this) {
       All -> true
-      Anime -> sources.any { it.isAnime }
-      Manga -> sources.any { !it.isAnime }
+      Manga -> sources.any { it.mediaType == MediaType.MANGA }
+      Anime -> sources.any { it.mediaType == MediaType.ANIME }
+      Novel -> sources.any { it.mediaType == MediaType.NOVEL }
       is Site -> sources.any { it.id == id }
     }
     return if (valid) this else All
@@ -57,8 +62,9 @@ sealed interface FeedFilter {
 }
 
 /**
- * Shared dropdown menu: All, then Anime with its site rows, then Manga with
- * its site rows. Empty sections are omitted; no section header words are drawn.
+ * Shared dropdown menu: All, then Manga with its site rows, Anime with its site
+ * rows, Novel with its site rows. Empty sections are omitted; no section header
+ * words are drawn.
  */
 @Composable
 fun FeedFilterMenu(
@@ -73,12 +79,30 @@ fun FeedFilterMenu(
     onDismissRequest = onDismissRequest,
     containerColor = InkRaised,
   ) {
-    val animeSites = sources.filter { it.isAnime }
-    val mangaSites = sources.filterNot { it.isAnime }
+    val mangaSites = sources.filter { it.mediaType == MediaType.MANGA }
+    val animeSites = sources.filter { it.mediaType == MediaType.ANIME }
+    val novelSites = sources.filter { it.mediaType == MediaType.NOVEL }
 
     TypeFilterItem("All", null, selected == FeedFilter.All) {
       onSelect(FeedFilter.All)
       onDismissRequest()
+    }
+
+    if (mangaSites.isNotEmpty()) {
+      TypeFilterItem("Manga", Icons.Rounded.MenuBook, selected == FeedFilter.Manga) {
+        onSelect(FeedFilter.Manga)
+        onDismissRequest()
+      }
+      mangaSites.forEach { source ->
+        SiteFilterItem(
+          source = source,
+          selected = selected == FeedFilter.Site(source.id),
+          onClick = {
+            onSelect(FeedFilter.Site(source.id))
+            onDismissRequest()
+          },
+        )
+      }
     }
 
     if (animeSites.isNotEmpty()) {
@@ -98,12 +122,12 @@ fun FeedFilterMenu(
       }
     }
 
-    if (mangaSites.isNotEmpty()) {
-      TypeFilterItem("Manga", Icons.Rounded.MenuBook, selected == FeedFilter.Manga) {
-        onSelect(FeedFilter.Manga)
+    if (novelSites.isNotEmpty()) {
+      TypeFilterItem("Novel", Icons.Rounded.AutoStories, selected == FeedFilter.Novel) {
+        onSelect(FeedFilter.Novel)
         onDismissRequest()
       }
-      mangaSites.forEach { source ->
+      novelSites.forEach { source ->
         SiteFilterItem(
           source = source,
           selected = selected == FeedFilter.Site(source.id),
@@ -126,9 +150,18 @@ fun FeedFilterOptions(
   modifier: Modifier = Modifier,
 ) {
   Column(modifier) {
-    val animeSites = sources.filter { it.isAnime }
-    val mangaSites = sources.filterNot { it.isAnime }
+    val mangaSites = sources.filter { it.mediaType == MediaType.MANGA }
+    val animeSites = sources.filter { it.mediaType == MediaType.ANIME }
+    val novelSites = sources.filter { it.mediaType == MediaType.NOVEL }
     DrawerFilterRow("All", null, selected == FeedFilter.All) { onSelect(FeedFilter.All) }
+    if (mangaSites.isNotEmpty()) {
+      DrawerFilterRow("Manga", Icons.Rounded.MenuBook, selected == FeedFilter.Manga) {
+        onSelect(FeedFilter.Manga)
+      }
+      mangaSites.forEach { source ->
+        DrawerSiteRow(source, selected == FeedFilter.Site(source.id)) { onSelect(FeedFilter.Site(source.id)) }
+      }
+    }
     if (animeSites.isNotEmpty()) {
       DrawerFilterRow("Anime", Icons.Rounded.PlayArrow, selected == FeedFilter.Anime) {
         onSelect(FeedFilter.Anime)
@@ -137,11 +170,11 @@ fun FeedFilterOptions(
         DrawerSiteRow(source, selected == FeedFilter.Site(source.id)) { onSelect(FeedFilter.Site(source.id)) }
       }
     }
-    if (mangaSites.isNotEmpty()) {
-      DrawerFilterRow("Manga", Icons.Rounded.MenuBook, selected == FeedFilter.Manga) {
-        onSelect(FeedFilter.Manga)
+    if (novelSites.isNotEmpty()) {
+      DrawerFilterRow("Novel", Icons.Rounded.AutoStories, selected == FeedFilter.Novel) {
+        onSelect(FeedFilter.Novel)
       }
-      mangaSites.forEach { source ->
+      novelSites.forEach { source ->
         DrawerSiteRow(source, selected == FeedFilter.Site(source.id)) { onSelect(FeedFilter.Site(source.id)) }
       }
     }

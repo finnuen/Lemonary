@@ -15,6 +15,7 @@ class UpdateGrouperTest {
     subtitle: String,
     at: Long = id,
     anime: Boolean = false,
+    novel: Boolean = false,
   ) = UpdateItem(
     id = id,
     sourceId = sourceId,
@@ -23,6 +24,7 @@ class UpdateGrouperTest {
     firstSeenAt = at,
     sourceName = sourceName,
     sourceIsAnime = anime,
+    sourceIsNovel = novel,
   )
 
   @Test
@@ -53,14 +55,15 @@ class UpdateGrouperTest {
   }
 
   @Test
-  fun neverMergesAnimeAndMangaUpdates() {
+  fun neverMergesAnimeAndMangaOrNovelUpdates() {
     val groups = UpdateGrouper.group(
       listOf(
         item(1, 1, "A", "Example Series", "Chapter 5", anime = false),
         item(2, 2, "B", "Example Series", "Chapter 5", anime = true),
+        item(3, 3, "C", "Example Series", "Chapter 5", novel = true),
       ),
     )
-    assertEquals(2, groups.size)
+    assertEquals(3, groups.size)
   }
 
   @Test

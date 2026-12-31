@@ -56,6 +56,7 @@ data class BackupSettings(
   val excludedAllSites: List<Long> = emptyList(),
   val excludedAnimeSites: List<Long> = emptyList(),
   val excludedMangaSites: List<Long> = emptyList(),
+  val excludedNovelSites: List<Long> = emptyList(),
   val adBlockEnabled: Boolean = true,
   val backgroundSyncEnabled: Boolean = true,
   val backgroundSyncMinutes: Int = 720,
@@ -85,6 +86,7 @@ data class BackupSource(
   val lastInfo: String? = null,
   val iconUrl: String? = null,
   val isVideo: Boolean = false,
+  val isNovel: Boolean = false,
   val updatesSkipped: Boolean = false,
 )
 
