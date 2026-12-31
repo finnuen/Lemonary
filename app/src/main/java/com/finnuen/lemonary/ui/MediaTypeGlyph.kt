@@ -86,16 +86,17 @@ fun MediaTypeGlyph(
         )
       }
       MediaType.NOVEL -> {
-        val left = s * 0.28f
+        // Three rows with equal spacing: an indented paragraph row, then two
+        // matching full rows beneath it.
         val rows = listOf(
-          0.37f to 0.73f,
-          0.50f to 0.78f,
-          0.63f to 0.63f,
+          Triple(0.34f, 0.36f, 0.73f),
+          Triple(0.49f, 0.25f, 0.73f),
+          Triple(0.64f, 0.25f, 0.73f),
         )
-        for ((y, end) in rows) {
+        for ((y, start, end) in rows) {
           drawLine(
             color = tint,
-            start = Offset(left, s * y),
+            start = Offset(s * start, s * y),
             end = Offset(s * end, s * y),
             strokeWidth = stroke,
             cap = StrokeCap.Round,

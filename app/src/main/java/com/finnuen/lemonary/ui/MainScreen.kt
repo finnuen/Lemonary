@@ -97,7 +97,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-  LIBRARY("Library", Icons.Rounded.AutoStories),
+  LIBRARY("Library", LibraryTabIcon),
   UPDATES("Updates", Icons.Rounded.NotificationsActive),
   HISTORY("History", Icons.Rounded.History),
   BROWSE("Browse", Icons.Rounded.Explore),
