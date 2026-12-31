@@ -392,7 +392,7 @@ Only `version.properties` and `build.ps1` own the number. Do not hardcode a vers
 - Library tab icon simplified for legibility at 23dp: three upright clean rounded-rectangle spines plus one leaning spine, stroke 1.6, no inner spine bands. Phone verified the icon in the bottom bar with 1.24 installed over 1.23 preserving data. 136 JVM tests pass.
 - README current version updated to 1.24.
 - Release build: `build.ps1 -Release` bumped `version.properties` to `1.24` / code `49`; signed APK `build\Lemonary_v1.24.apk` (15,380,800 bytes, SHA-256 `6067e9800c215139979a66558f8dd23da63f7dab78a43e8d3a3a0bafd80340e0`; V2 signer cert SHA-256 `b3e673783e6d8f07725e025f5653ac3f8036840973341cd16362209869083cf1`); old v1.23 APK recycled.
-- 1.24 is built and verified locally; not released or pushed yet.
+- 1.24 is built and verified locally; published on GitHub and GitLab as tag `1.24` / release `Lemonary v1.24` with asset `Lemonary.apk` (both remotes carry tag `1.24` at `db328fe`, asset SHA-256 verified `6067e9800c215139979a66558f8dd23da63f7dab78a43e8d3a3a0bafd80340e0`); `RELEASENOTE.md` cleared.
 
 ## Known limits / open verification
 
