@@ -17,6 +17,10 @@ object DuplicateGrouper {
   private val nonWord = Regex("""[^\p{L}\p{N}]+""")
   private val multiSpace = Regex("""\s+""")
   private val diacriticMarks = Regex("""\p{M}+""")
+  private val progressPrefix = Regex(
+    """^\s*(?:(?:last|latest|current|new|read|reading)\s+)?(?:chapter|ch\.?|episode|ep\.?|volume|vol\.?|progress)\s*[:#-]?\s*(?:\d+(?:\.\d+)?|n\s*/\s*a|na|unknown|\?+)?\s*[-–—:|]\s*""",
+    RegexOption.IGNORE_CASE,
+  )
 
   fun normalize(title: String): String {
     val folded = Normalizer.normalize(title, Normalizer.Form.NFD).replace(diacriticMarks, "")
@@ -30,7 +34,38 @@ object DuplicateGrouper {
     return basic.removePrefix("the ").trim()
   }
 
+  /** Drops a leading card label such as "Chapter N/A - " or "Ch. 12: ". */
+  fun stripProgressPrefix(title: String): String {
+    val trimmed = title.trim()
+    if (trimmed.isEmpty()) return ""
+    val stripped = progressPrefix.replaceFirst(trimmed, "").trim()
+    return if (stripped.length >= 2) stripped else trimmed
+  }
+
+  /** Normalized title with any progress-card prefix removed. */
+  fun titleKey(title: String): String {
+    val core = normalize(stripProgressPrefix(title))
+    return core.ifEmpty { normalize(title) }
+  }
+
   fun baseTitle(title: String): String = normalize(bracketContent.replace(title, " "))
+
+  fun baseKey(title: String): String = baseTitle(stripProgressPrefix(title))
+
+  /** Title-only compatibility, allowing progress-prefixed and bracket variants. */
+  fun titlesMatch(a: String, b: String): Boolean {
+    val na = normalize(a)
+    val nb = normalize(b)
+    if (na.isEmpty() || nb.isEmpty()) return false
+    if (na == nb && na.length >= 2) return true
+    val ka = titleKey(a)
+    val kb = titleKey(b)
+    if (ka.isNotEmpty() && ka == kb && ka.length >= 2) return true
+    val ba = baseKey(a)
+    val bb = baseKey(b)
+    if (ba.isNotEmpty() && ba == bb && ba.length >= 3) return true
+    return similarity(ka, kb) >= 0.86
+  }
 
   fun entryKey(item: LibraryItem): String =
     "${item.sourceId}:${item.itemKey.ifBlank { normalize(item.title) }}"
@@ -46,7 +81,7 @@ object DuplicateGrouper {
     // Different media categories (Manga, Anime, Novel) never represent the same item,
     // even when the title is identical (Chapter 1 / 176 is not Episode 1 / 176).
     if (a.mediaType != b.mediaType) return false
-    return looksSameNormalized(normalize(a.title), baseTitle(a.title), normalize(b.title), baseTitle(b.title))
+    return looksSameNormalized(titleKey(a.title), baseKey(a.title), titleKey(b.title), baseKey(b.title))
   }
 
   private fun looksSameNormalized(na: String, ba: String, nb: String, bb: String): Boolean {
@@ -62,6 +97,9 @@ object DuplicateGrouper {
     if (a.length < 4 || b.length < 4) return 0.0
     val ta = a.split(' ').filter { it.isNotEmpty() }
     val tb = b.split(' ').filter { it.isNotEmpty() }
+    val numbersA = ta.filter { token -> token.any { it.isDigit() } }.toSet()
+    val numbersB = tb.filter { token -> token.any { it.isDigit() } }.toSet()
+    if (numbersA != numbersB) return 0.0
     val sa = ta.toSet()
     val sb = tb.toSet()
     val inter = sa.count { it in sb }
@@ -125,8 +163,8 @@ object DuplicateGrouper {
 
     if (enabled) {
       data class Pair(val a: Int, val b: Int, val score: Double)
-      val normalized = Array(entries.size) { normalize(entries[it].title) }
-      val baseTitles = Array(entries.size) { baseTitle(entries[it].title) }
+      val normalized = Array(entries.size) { titleKey(entries[it].title) }
+      val baseTitles = Array(entries.size) { baseKey(entries[it].title) }
       val entryKeys = Array(entries.size) { entryKey(entries[it]) }
       val pairs = mutableListOf<Pair>()
       for (i in entries.indices) {
@@ -177,9 +215,9 @@ object DuplicateGrouper {
         .sortedWith(compareByDescending<LibraryItem> { it.sourcePinned }.thenBy { it.sourceName.lowercase(Locale.ROOT) }.thenBy { it.id })
       groups += SeriesGroup("g${list.minOf { it.id }}", list)
     }
-    val normalizedTitleById = entries.indices.associate { entries[it].id to normalize(entries[it].title) }
+    val normalizedTitleById = entries.indices.associate { entries[it].id to titleKey(entries[it].title) }
     return groups.sortedWith(
-      compareBy<SeriesGroup> { normalizedTitleById[it.primary.id] ?: normalize(it.primary.title) }
+      compareBy<SeriesGroup> { normalizedTitleById[it.primary.id] ?: titleKey(it.primary.title) }
         .thenBy { it.primary.id },
     )
   }

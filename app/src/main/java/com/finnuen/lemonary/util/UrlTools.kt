@@ -77,11 +77,12 @@ object UrlTools {
   }
 
   /**
-   * True when two item links point at the same series path: identical, or one
-   * path is a prefix of the other after stripping common page extensions
-   * (for example "/manga/123.html" and "/manga/123/chapter-5.html").
+   * True when two item links are the same series path: identical, or one path
+   * is a prefix of the other after stripping common page extensions (for
+   * example "/manga/123.html" and "/manga/123/chapter-5.html"). This is the
+   * high-confidence form of [sameSeries], without the shared-token fallback.
    */
-  fun sameSeries(a: String, b: String): Boolean {
+  fun sameSeriesStrict(a: String, b: String): Boolean {
     val ca = canonical(a).substringBefore('?').trimEnd('/').lowercase()
     val cb = canonical(b).substringBefore('?').trimEnd('/').lowercase()
     if (ca.isEmpty() || cb.isEmpty()) return false
@@ -89,10 +90,19 @@ object UrlTools {
     fun stem(value: String): String = value.replace(htmlExtensionRegex, "")
     val sa = stem(ca)
     val sb = stem(cb)
-    if (ca.startsWith("$sb/") || cb.startsWith("$sa/")) return true
-    // Same host and a shared meaningful path token also identifies one series
-    // across reader links: /manga/ID vs /read/ID/chapter. Generic route words
-    // and chapter/volume tokens are ignored.
+    return ca.startsWith("$sb/") || cb.startsWith("$sa/")
+  }
+
+  /**
+   * True when two item links point at the same series: a path relation, or
+   * same host and a shared meaningful path token across reader links
+   * (/manga/ID vs /read/ID/chapter).
+   */
+  fun sameSeries(a: String, b: String): Boolean {
+    if (sameSeriesStrict(a, b)) return true
+    val ca = canonical(a).substringBefore('?').trimEnd('/').lowercase()
+    val cb = canonical(b).substringBefore('?').trimEnd('/').lowercase()
+    if (ca.isEmpty() || cb.isEmpty()) return false
     val ua = runCatching { URI(ca) }.getOrNull() ?: return false
     val ub = runCatching { URI(cb) }.getOrNull() ?: return false
     if (!ua.host.equals(ub.host, ignoreCase = true)) return false

@@ -88,10 +88,9 @@ fun MediaTypeGlyph(
       MediaType.NOVEL -> {
         val left = s * 0.28f
         val rows = listOf(
-          0.33f to 0.70f,
-          0.45f to 0.78f,
-          0.57f to 0.74f,
-          0.69f to 0.62f,
+          0.37f to 0.73f,
+          0.50f to 0.78f,
+          0.63f to 0.63f,
         )
         for ((y, end) in rows) {
           drawLine(

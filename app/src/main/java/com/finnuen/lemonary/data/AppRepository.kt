@@ -270,8 +270,7 @@ class AppRepository(private val db: LemonaryDatabase) {
       for (old in existingRows) {
         if (old.key in keep) continue
         val keptCandidate = prepared.firstOrNull { candidate ->
-          UrlTools.sameSeries(old.url, candidate.url) &&
-            DuplicateGrouper.normalize(old.title) == DuplicateGrouper.normalize(candidate.title)
+          sameLibrarySeries(old.title, old.url, candidate.title, candidate.url)
         }
         if (keptCandidate != null && keptCandidate.key != old.key) {
           // Keep visual group memberships attached when a same-series row merges
@@ -430,9 +429,9 @@ class AppRepository(private val db: LemonaryDatabase) {
   /**
    * One Library page can show the same series twice: a "continue reading"
    * card linking a chapter URL and the series card linking the title URL.
-   * Merge same-title entries whose URLs are the same series path (one path is
-   * a prefix of the other), keeping the shorter series URL and the richer
-   * progress/meta lines. Generic: no site-specific rules.
+   * Merge same-series entries even when the cards' titles differ (a chapter
+   * link may carry a "Chapter N/A - Title" prefix), keeping the shorter series
+   * URL and the richer progress/meta lines. Generic: no site-specific rules.
    */
   private fun mergeSameSeries(items: List<PreparedItem>): List<PreparedItem> {
     if (items.size < 2) return items
@@ -442,11 +441,9 @@ class AppRepository(private val db: LemonaryDatabase) {
       if (used[i]) continue
       used[i] = true
       val group = mutableListOf(items[i])
-      val titleKey = DuplicateGrouper.normalize(items[i].title)
       for (j in i + 1 until items.size) {
         if (used[j]) continue
-        if (DuplicateGrouper.normalize(items[j].title) != titleKey) continue
-        if (group.none { UrlTools.sameSeries(it.url, items[j].url) }) continue
+        if (group.none { sameLibrarySeries(it.title, it.url, items[j].title, items[j].url) }) continue
         used[j] = true
         group += items[j]
       }
@@ -455,18 +452,36 @@ class AppRepository(private val db: LemonaryDatabase) {
         continue
       }
       val canonical = group.minByOrNull { UrlTools.canonical(it.url).length } ?: group[0]
-      val subtitle = group.map { it.subtitle }
-        .firstOrNull { ChapterText.progressCurrent(it) != null }
-        ?: group.map { it.subtitle }.maxByOrNull { it.length }.orEmpty()
+      val titleKeys = group.flatMap {
+        listOf(DuplicateGrouper.normalize(it.title), DuplicateGrouper.titleKey(it.title))
+      }.filter { it.isNotEmpty() }.toSet()
+      val subtitleCandidates = group.map { it.subtitle }.filter {
+        it.isNotBlank() &&
+          DuplicateGrouper.normalize(it) !in titleKeys &&
+          DuplicateGrouper.titleKey(it) !in titleKeys
+      }
+      val subtitle = subtitleCandidates.firstOrNull { ChapterText.progressCurrent(it) != null }
+        ?: subtitleCandidates.maxByOrNull { it.length }.orEmpty()
       val meta = group.map { it.meta }
         .firstOrNull { it.isNotBlank() && ChapterText.progressCurrent(it) == null }
         ?: group.map { it.meta }.firstOrNull { it.isNotBlank() }.orEmpty()
-      val title = canonical.title.ifBlank { group.first().title }
+      val title = DuplicateGrouper.stripProgressPrefix(canonical.title).trim().take(300)
+        .ifEmpty { canonical.title.ifBlank { group.first().title } }
       val cover = group.map { it.cover }.firstOrNull { it.isNotBlank() }.orEmpty()
       val url = canonical.url
       out += PreparedItem(itemKey(FeedKind.LIBRARY, title, url, subtitle), title, url, cover, subtitle, meta)
     }
     return out
+  }
+
+  /**
+   * A strict URL path relation is enough to merge two cards; otherwise only
+   * accept the shared-token reader-link fallback when the titles also match.
+   */
+  private fun sameLibrarySeries(titleA: String, urlA: String, titleB: String, urlB: String): Boolean {
+    if (!UrlTools.sameSeries(urlA, urlB)) return false
+    if (UrlTools.sameSeriesStrict(urlA, urlB)) return true
+    return DuplicateGrouper.titlesMatch(titleA, titleB)
   }
 
   /** Splits "Ch. 1 / 176 · 6 min ago" (or similar) into chapter and time text. */

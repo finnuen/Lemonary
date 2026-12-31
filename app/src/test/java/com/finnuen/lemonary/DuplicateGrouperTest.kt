@@ -107,6 +107,32 @@ class DuplicateGrouperTest {
   }
 
   @Test
+  fun progressCardPrefixStillMatchesTheSeriesTitle() {
+    val prefixed = "Chapter N/A - Investing in My Harem"
+    val plain = "Investing in My Harem"
+    assertEquals(plain, DuplicateGrouper.stripProgressPrefix(prefixed))
+    assertTrue(DuplicateGrouper.titlesMatch(prefixed, plain))
+    assertTrue(DuplicateGrouper.titlesMatch("Ch. 12: Second Genesis", "Second Genesis"))
+    val entries = listOf(
+      item(1, 1, prefixed),
+      item(2, 2, plain),
+    )
+    assertTrue(DuplicateGrouper.looksSame(entries[0], entries[1]))
+    assertEquals(1, DuplicateGrouper.group(entries).size)
+  }
+
+  @Test
+  fun progressPrefixDoesNotCollapseDistinctSequels() {
+    assertFalse(DuplicateGrouper.titlesMatch("Example Series", "Example Series 2"))
+    assertFalse(
+      DuplicateGrouper.looksSame(
+        item(1, 1, "Chapter N/A - Example Series"),
+        item(2, 2, "Example Series 2"),
+      ),
+    )
+  }
+
+  @Test
   fun chainGroupDoesNotMergeTwoEntriesFromSameSource() {
     val entries = listOf(
       item(1, 1, "Alpha Story"),

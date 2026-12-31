@@ -456,8 +456,16 @@ window.__lemonaryExtract = function () {
   var SKIP_PATH = /^\/(login|signin|sign-in|logout|register|signup|sign-up|forgot-password|auth|user\/login|user\/register)(\/|$)/i;
   var BAD_EXT = /\.(css|js|mjs|json|xml|pdf|zip|png|jpe?g|webp|gif|svg|ico|woff2?)(\?|#|$)/i;
   var NON_TITLE = /^(read( now| online| more)?|continue|view( all| more)?|latest|follow|following|unfollow|bookmark|bookmarked|save|saved|remove|delete|more|next|prev|previous|comments?|reviews?|report|share|login|log in|sign in|sign up|register|forgot password|all|home|browse|library|history|notifications?|settings?|profile|search|menu|close|open|eye|heart|like|reading|completed|ongoing|finished|on-hold|on hold|hiatus|on hiatus|dropped|plan to read|currently reading|want to read|select|manage folders|advanced|added|updated|start reading|manga|manhwa|manhua|webtoon|novel|other|comic|comics|tv short|tv|movie|ova|ona|special|music)$/i;
-  var CHAPTER_LIKE = /^(ch(apter)?\.?\s*[\d.]+|vol(ume)?\.?\s*[\d.]+|chapter\s+[\d.]+|ep(isode)?\.?\s*[\d.]+|#\s*\d+)/i;
+  var CHAPTER_LIKE = /^(?:(?:ch(?:apter)?\.?|ep(?:isode)?\.?|vol(?:ume)?\.?)\s*#?\s*(?:[\d.]+|n\s*\/\s*a|na|unknown|\?+|-+)(?:\s*[-–—:|/]|\s|$)|#\s*\d+)/i;
+  var TITLE_PROGRESS_PREFIX = /^\s*(?:(?:last|latest|current|new|read|reading)\s+)?(?:chapter|ch\.?|episode|ep\.?|volume|vol\.?|progress)\s*[:#-]?\s*(?:\d+(?:\.\d+)?|n\s*\/\s*a|na|unknown|\?+)?\s*[-\u2013\u2014:|]\s*/i;
   var GENERIC_ALT = /^(cover|image|poster|thumbnail|thumb|manga|comic|banner|avatar|logo|book)$/i;
+
+  function stripTitleProgressPrefix(value) {
+    var t = clean(value);
+    if (!t) return '';
+    var stripped = clean(t.replace(TITLE_PROGRESS_PREFIX, ''));
+    return stripped.length >= 2 ? stripped : t;
+  }
 
   function usableHref(href) {
     if (!href) return false;
@@ -672,7 +680,7 @@ window.__lemonaryExtract = function () {
     // line that is not a chapter reference or an action/status label.
     var best = '';
     function consider(candidate) {
-      var t = clean(candidate);
+      var t = stripTitleProgressPrefix(candidate);
       if (t.length > best.length && looksLikeTitle(t)) best = t;
     }
     for (var i = 0; i < lines.length; i++) consider(lines[i]);
@@ -779,10 +787,10 @@ window.__lemonaryExtract = function () {
     var raw = splitLines(card.innerText || '');
     var titleLower = clean(title).toLowerCase();
     var out = [];
-    var removed = false;
     for (var i = 0; i < raw.length; i++) {
       var line = raw[i];
-      if (!removed && clean(line).toLowerCase() === titleLower) { removed = true; continue; }
+      if (clean(line).toLowerCase() === titleLower) continue;
+      if (stripTitleProgressPrefix(line).toLowerCase() === titleLower) continue;
       if (!usefulLine(line)) continue;
       out.push(line);
     }
